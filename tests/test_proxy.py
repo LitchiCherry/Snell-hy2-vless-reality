@@ -10,6 +10,33 @@ spec=importlib.util.spec_from_file_location("manager",Path(__file__).resolve().p
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class Regression(unittest.TestCase):
+    def test_first_menu_installs_rkit(self):
+        with tempfile.TemporaryDirectory() as d, ExitStack() as stack:
+            target=Path(d)/"Rkit"
+            stack.enter_context(patch.object(m,"SHORTCUT",target))
+            stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
+            for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
+                stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["4","0"]))
+            export=stack.enter_context(patch.object(m,"export_menu"))
+            m.main()
+            export.assert_called_once()
+            self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
+            self.assertEqual(target.stat().st_mode & 0o777,0o755)
+            with patch.object(m,"copy") as copy:
+                m.install_shortcut()
+                copy.assert_not_called()
+
+    def test_rkit_collision(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(m,"SHORTCUT",Path(d)/"Rkit"):
+            m.SHORTCUT.write_text("other")
+            with self.assertRaises(m.Failure):m.install_shortcut()
+            self.assertEqual(m.SHORTCUT.read_text(),"other")
+            m.SHORTCUT.unlink()
+            m.SHORTCUT.symlink_to("missing")
+            with self.assertRaises(m.Failure):m.install_shortcut()
+            self.assertTrue(m.SHORTCUT.is_symlink())
+
     def test_lock_matches(self):
         d=json.loads((Path(__file__).resolve().parents[1]/"assets.lock.json").read_text())
         self.assertEqual(d,m.LOCK)

@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.11',
  'core_version': '1.14.11',
@@ -69,7 +69,7 @@ BIN = Path("/usr/local/lib/shv-proxy")
 CACHE = Path("/var/cache/shv-proxy")
 BACKUP = Path("/var/backups/shv-proxy")
 UNIT = Path("/etc/systemd/system")
-SHORTCUT = Path("/usr/local/sbin/shv-proxy")
+SHORTCUT = Path("/usr/local/bin/Rkit")
 PROTO = {"snell": "Snell", "hy2": "Hysteria2", "reality": "VLESS REALITY (Vision)"}
 BINNAME = {p:"sing-box" for p in PROTO}
 OLD_BINNAME = {"snell":"snell-server","hy2":"hysteria","reality":"xray"}
@@ -418,11 +418,187 @@ def collect(p,b,version):
         m["uuid"]=str(uuid.uuid4());m["shortid"]=secrets.token_hex(8)
     return m
 def install_shortcut():
-    if SHORTCUT.exists():
-        if SHORTCUT.is_symlink() or "# SHV-PROXY MANAGER" not in SHORTCUT.read_text(errors="ignore")[:300]:
-            raise Failure(f"{SHORTCUT} 被其他程序占用。")
     source=Path(__file__).resolve()
-    if source != SHORTCUT: copy(source,SHORTCUT,0o755)
+    if SHORTCUT.is_symlink() or SHORTCUT.exists():
+        if SHORTCUT.is_symlink() or not SHORTCUT.is_file() or not SHORTCUT.read_bytes().startswith(b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"):
+            raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
+        if source == SHORTCUT or (source.read_bytes()==SHORTCUT.read_bytes() and SHORTCUT.stat().st_mode & 0o777 == 0o755):
+            return
+    copy(source,SHORTCUT,0o755)
+    print(f"管理脚本已安装到 {SHORTCUT}，以后输入 Rkit 即可打开菜单。")
+
+def firewall_targets():
+    """Select one manager. Never enable a firewall or reload its ruleset."""
+    if shutil.which("ufw"):
+        status=run(["env","LC_ALL=C","ufw","status"]).stdout
+        if status.startswith("Status: active"):
+            if shutil.which("firewall-cmd") and is_active("firewalld"):
+                raise Failure("UFW 和 firewalld 同时运行，请手动核对。")
+            return [["ufw"]]
+        if not status.startswith("Status: inactive"):
+            raise Failure("无法识别 UFW 状态。")
+    if shutil.which("firewall-cmd") and is_active("firewalld"):
+        zones=[line for line in run(["firewall-cmd","--get-active-zones"]).stdout.splitlines()
+               if line and not line[0].isspace()]
+        if len(zones)>1:
+            raise Failure("firewalld 有多个活动区域，请手动选择入口区域。")
+        zone=zones[0] if zones else run(["firewall-cmd","--get-default-zone"]).stdout.strip()
+        if not re.fullmatch(r"[\w.-]+",zone):
+            raise Failure("无法确定 firewalld 区域。")
+        return [["firewalld",zone,scope] for scope in ("runtime","permanent")]
+    if shutil.which("nft"):
+        entries=json.loads(run(["nft","-j","list","ruleset"]).stdout)["nftables"]
+        chains=[x["chain"] for x in entries if x.get("chain",{}).get("hook")=="input"]
+        if chains and not all(c["family"] in ("ip","ip6") and c["table"]=="filter"
+                              and c["name"]=="INPUT" for c in chains):
+            if len(chains)!=1 or chains[0]["family"]!="inet" or chains[0]["type"]!="filter":
+                raise Failure("nftables 入口链复杂，请手动核对。")
+            c=chains[0]
+            if not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*",c[k]) for k in ("table","name")):
+                raise Failure("不支持此 nftables 链名。")
+            return [["nft",c["table"],c["name"]]]
+    result=[]
+    for cmd in ("iptables","ip6tables"):
+        if shutil.which(cmd):
+            rules=run([cmd,"-w","5","-S","INPUT"]).stdout
+            if "-P INPUT DROP" in rules or "-A INPUT " in rules:
+                result.append([cmd])
+    return result
+
+def firewall_rule(record,remove=False):
+    """Return True only for a rule we own. Never delete by port alone."""
+    target=record["target"]
+    kind=target[0]
+    proto,port,tag=record["proto"],str(validate_port(record["port"])),record["tag"]
+    spec=port+"/"+proto
+    if kind=="ufw":
+        rules=run(["ufw","show","added"]).stdout.splitlines()
+        owned=any(line.replace("'","").replace('"',"").strip()==f"ufw allow {spec} comment {tag}" for line in rules)
+        if owned and remove:
+            run(["ufw","--force","delete","allow",spec,"comment",tag])
+        elif not owned and not remove:
+            # UFW may replace the comment of a duplicate rule.
+            other="udp" if proto=="tcp" else "tcp"
+            if any(re.search(r"(?<!\d)"+port+r"(?!\d)",line) and
+                   not re.search(r"/"+other+r"\b",line.split(" comment ",1)[0]) for line in rules):
+                print(f"UFW 已有涉及 {spec} 的规则，保留原规则，请核对放行状态。")
+                return False
+            run(["ufw","allow",spec,"comment",tag])
+        return True
+    if kind=="firewalld":
+        _,zone,scope=target
+        base=["firewall-cmd","--zone="+zone]+(["--permanent"] if scope=="permanent" else [])
+        # Distinct rich rule, separate from the administrator's --add-port entries.
+        rule=f'rule priority="{record["priority"]}" port port="{port}" protocol="{proto}" accept'
+        def query(option):
+            rc=run(base+[option],check=False).returncode
+            if rc not in (0,1):raise Failure("firewalld 查询失败。")
+            return rc==0
+        exists=query("--query-rich-rule="+rule)
+        if remove:
+            if exists:run(base+["--remove-rich-rule="+rule])
+        elif not exists:
+            if query("--query-port="+spec):return False
+            run(base+["--add-rich-rule="+rule])
+        elif not record.get("owned"):
+            raise Failure("firewalld 已有相同规则，未接管。")
+        return True
+    if kind=="nft":
+        chain=["inet",*target[1:]]
+        entries=json.loads(run(["nft","-j","-a","list","chain",*chain]).stdout)["nftables"]
+        matches=[x["rule"] for x in entries if x.get("rule",{}).get("comment")==tag]
+        if matches:
+            for rule in matches:
+                expected=[{"match":{"op":"==","left":{"payload":{"protocol":proto,"field":"dport"}},"right":int(port)}},{"accept":None}]
+                if rule["expr"]!=expected:raise Failure("nft 规则已被外部修改，未覆盖。")
+                if remove:run(["nft","delete","rule",*chain,"handle",str(rule["handle"])])
+        elif not remove:
+            terminal=next((x["rule"]["handle"] for x in entries if "rule" in x and
+                           len(x["rule"]["expr"])==1 and set(x["rule"]["expr"][0]) in ({"drop"},{"reject"})),None)
+            operation=["insert","rule",*chain,"position",str(terminal)] if terminal else ["add","rule",*chain]
+            run(["nft",*operation,proto,"dport",port,"accept","comment",'"'+tag+'"'])
+        return True
+    if kind not in ("iptables","ip6tables"):raise Failure("未知防火墙类型。")
+    args=["INPUT","-p",proto,"--dport",port,"-m","comment","--comment",tag,"-j","ACCEPT"]
+    base=[kind,"-w","5"]
+    rc=run(base+["-C",*args],check=False).returncode
+    if rc not in (0,1):raise Failure("iptables 查询失败。")
+    if remove and rc==0:run(base+["-D",*args])
+    if not remove and rc==1:
+        # Keep explicit source restrictions ahead of this rule.
+        lines=run(base+["-S","INPUT"]).stdout.splitlines()
+        rules=[line for line in lines if line.startswith("-A INPUT ")]
+        terminal=next((i for i,line in enumerate(rules,1)
+                       if re.fullmatch(r"-A INPUT -j (DROP|REJECT)( --reject-with [\w-]+)?",line)),None)
+        if terminal:run(base+["-I","INPUT",str(terminal),*args[1:]])
+        else:run(base+["-A",*args])
+    return True
+
+def sync_firewall(p,m=None):
+    # Keep ownership outside snapshots. A restore must reconcile live rules.
+    path=ROOT/(".firewall-"+p+".json")
+    records=json.loads(path.read_text()) if path.exists() else []
+    proto="udp" if p=="hy2" else "tcp"
+    port=validate_port(m["port"]) if m else None
+    targets=firewall_targets() if m else []
+    if m and records and not targets:
+        raise Failure("未识别原防火墙，保留归属记录。")
+    desired=[]
+    def forget(r):
+        firewall_rule(r,remove=True)
+        records.remove(r)
+        write(path,jd(records))
+    created=[]
+    try:
+        for target in targets:
+            current=next((r for r in records if r["target"]==target and r["port"]==port),None)
+            r=current or dict(target=target,port=port,proto=proto,tag="Rkit-"+p+"-"+secrets.token_hex(8),
+                              priority=1+secrets.randbelow(32767))
+            if firewall_rule(r):
+                desired.append(r)
+                if current is None:
+                    r["owned"]=True
+                    records.append(r)
+                    created.append(r)
+                    write(path,jd(records))
+    except (Failure,OSError,ValueError,KeyError):
+        for r in reversed(created):
+            try:forget(r)
+            except (Failure,OSError,ValueError,KeyError):
+                print("防火墙回滚未完成，请检查 "+str(path))
+        raise
+    for r in records[:]:
+        if r not in desired:
+            forget(r)
+    if not records:path.unlink(missing_ok=True)
+    if m:
+        if targets:
+            print("已检查防火墙 "+" / ".join(" ".join(t) for t in targets)+"。")
+            if targets[0][0] in ("nft","iptables","ip6tables"):
+                print("原生规则仅在运行时生效，保留前置限制。请检查前置拒绝规则，重启后可用选项 11 重新同步。")
+        else:print("未识别到活动的本机过滤规则，未启用防火墙。")
+
+def configure_firewall(p,m):
+    try:
+        sync_firewall(p,m)
+    except (Failure,OSError,ValueError,KeyError) as e:
+        # The node has already moved. Do not leave its previous port exposed.
+        try:
+            path=ROOT/(".firewall-"+p+".json")
+            records=json.loads(path.read_text()) if path.exists() else []
+            for r in records[:]:
+                if r["port"]!=validate_port(m["port"]):
+                    firewall_rule(r,remove=True)
+                    records.remove(r)
+                    write(path,jd(records))
+        except (Failure,OSError,ValueError,KeyError):
+            print("旧规则清理未完成，请检查 "+str(path))
+        print(f"防火墙未完全同步：{e} 请手动核对或用选项 11 重试。")
+    proto="UDP" if p=="hy2" else "TCP"
+    print(f"请核对本机和云安全组入站 {proto}/{m['port']}，脚本不修改云安全组。")
+    if p=="hy2" and m.get("hop"):
+        lo,hi=m["hop"]
+        print(f"云安全组还需允许 UDP/{lo}-{hi}。服务运行时由本机 PREROUTING 重定向，INPUT 按主端口放行。")
 
 def new_install(p):
     if owned(p): raise Failure("已安装，请选择修改或升级。")
@@ -437,7 +613,6 @@ def new_install(p):
         m=collect(p,tmp,version)
         if not confirm(f"安装 {PROTO[p]}（sing-box {CORE_VERSION}）到端口 {m['port']}？"): return
         free_port(m["port"])
-        install_shortcut()
         try:
             mkdir(cfgdir(p));mkdir(bindir(p));copy(tmp,binary(p),0o755)
             if p=="hy2":
@@ -453,7 +628,8 @@ def new_install(p):
             shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
             run(["systemctl","daemon-reload"],check=False)
             raise
-    print("安装完成。云安全组/现有防火墙需仅放行本节点所用端口；本脚本未关闭防火墙。")
+    print("安装完成。")
+    configure_firewall(p,m)
     show(p)
 
 def modify(p):
@@ -493,6 +669,7 @@ def modify(p):
         if was:start_check(p)
     except Exception:
         restore_snapshot(p,b,was);raise
+    if old["port"]!=m["port"]:configure_firewall(p,m)
     show(p)
 def update(p):
     if not owned(p): raise Failure("外部安装不自动替换内核；可显式选择迁移。")
@@ -578,7 +755,6 @@ def migrate(p):
     if not confirm(f"仅迁移 {PROTO[p]} 到 sing-box，保留原端口、认证数据和备份？"):return
     with tempfile.TemporaryDirectory() as t:
         tb=Path(t)/"sing-box";stage_binary(p,CORE_VERSION,tb)
-        install_shortcut()
         enabled=run(["systemctl","is-enabled","--quiet",u],check=False).returncode==0
         backup=BACKUP/("migration-"+p)/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3));mkdir(backup)
         if old:
@@ -618,6 +794,7 @@ def migrate(p):
                 if active:run(["systemctl","start",u],check=False)
             raise
     print("已迁移所选协议，其他协议未动。原安装备份："+str(backup))
+    configure_firewall(p,m)
     show(p)
 
 def snell_version(m):
@@ -791,7 +968,7 @@ def set_hopping():
         m["hop"]=[lo,hi];m["hop_owned"]=True
     elif m.get("hop"):m["hop"]=None
     else:return
-    if not confirm("只修改独立 nft 表 inet shv_hy2（不改过滤规则）？"):return
+    if not confirm("更新独立 nft 表并同步 HY2 主端口放行规则？"):return
     b=save_snapshot(p);was=is_active(service(p))
     try:
         # Stop first so old rules are removed by the old metadata.
@@ -801,12 +978,13 @@ def set_hopping():
         if was:start_check(p)
     except Exception:
         restore_snapshot(p,b,was);raise
-    print("端口跳跃配置已保存。请按需单独开放对应 UDP 端口。")
+    configure_firewall(p,m)
 
 def uninstall(p):
     if not owned(p):raise Failure("拒绝卸载外部服务。")
     if not confirm(f"卸载 {PROTO[p]}（会先备份，只删除本脚本管理的文件）？"):return
     b=save_snapshot(p)
+    sync_firewall(p)
     run(["systemctl","disable","--now",service(p)])
     if p=="hy2":apply_hop(remove=True)
     unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"])
@@ -863,11 +1041,12 @@ def restore_menu(p):
             unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"],check=False)
             shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
         raise
+    configure_firewall(p,data)
 
 def menu_protocol(p):
     while True:
         print("\n=== "+PROTO[p]+" ===")
-        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  0 返回")
+        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步防火墙  0 返回")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
@@ -882,6 +1061,9 @@ def menu_protocol(p):
             elif k=="8":uninstall(p)
             elif k=="9" and p=="hy2":set_hopping()
             elif k=="10":migrate(p)
+            elif k=="11":
+                if not owned(p):raise Failure("只同步本脚本管理的节点。")
+                configure_firewall(p,read_meta(p))
             elif k=="0":return
         except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("未完成："+str(e))
 def main():
@@ -895,17 +1077,19 @@ def main():
     with open("/run/lock/shv-proxy.lock","a") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
+        try:
+            install_shortcut()
+        except (Failure,OSError) as e:
+            print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 安装本地快捷命令 shv-proxy\n5 节点配置导出（Mihomo / Loon）\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
-            elif k=="5":
+            elif k=="4":
                 try:export_menu()
                 except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("导出失败："+str(e))
-            elif k=="4":
-                if confirm("安装管理脚本快捷命令？"):install_shortcut();print("以后输入 shv-proxy 即可。")
 if __name__=="__main__":
     try:main()
     except (Failure,ValueError,OSError) as e:print("未完成："+str(e),file=sys.stderr);sys.exit(1)

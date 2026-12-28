@@ -28,7 +28,7 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           cd "$work"
           mkdir -p tests
-          for f in assets.lock.json proxy.py tests/test_proxy.py tests/integration.py; do
+          for f in assets.lock.json proxy.py tests/test_proxy.py tests/test_firewall.py tests/integration.py; do
             gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GITHUB_REPOSITORY}/contents/$f?ref=${GITHUB_SHA}" > "$f"
           done
           python3 - <<'PY'

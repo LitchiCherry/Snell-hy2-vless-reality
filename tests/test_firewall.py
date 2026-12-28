@@ -1,0 +1,122 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from test_proxy import m
+
+
+def result(stdout="", rc=0):
+    return SimpleNamespace(stdout=stdout, returncode=rc)
+
+
+class Firewall(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for obj, name, value in [(m, "ROOT", Path(tmp.name)), (m.shutil, "which", lambda cmd: None)]:
+            ctx = patch.object(obj, name, value)
+            ctx.start()
+            self.addCleanup(ctx.stop)
+
+    def test_ufw_lifecycle(self):
+        rules = ["ufw allow 22/tcp", "ufw allow 2020/udp comment 'existing'"]
+        def cli(args, **kwargs):
+            if args == ["ufw", "show", "added"]:
+                return result("\n".join(rules))
+            if args[:2] == ["ufw", "allow"]:
+                rules.append(" ".join(args))
+            else:
+                self.assertEqual(args[:3], ["ufw", "--force", "delete"])
+                rules.remove("ufw "+" ".join(args[3:]))
+            return result()
+        original = rules.copy()
+        with patch.object(m,"firewall_targets",return_value=[["ufw"]]),patch.object(m,"run",side_effect=cli):
+            m.sync_firewall("hy2",dict(port=2020))
+            m.sync_firewall("snell",dict(port=2020))
+            for _ in range(2):
+                m.sync_firewall("hy2",dict(port=3030,hop=[4000,5000]))
+            self.assertEqual(len(rules),4)
+            self.assertIn("3030/udp",rules[-1])
+            m.sync_firewall("hy2",dict(port=6060))
+            self.assertNotIn("3030/udp",str(rules))
+            m.sync_firewall("hy2")
+            self.assertIn("2020/tcp",rules[-1])
+            m.sync_firewall("snell")
+            self.assertEqual(rules,original)
+
+    def test_partial_add_rollback(self):
+        calls=[]
+        def rule(r,remove=False):
+            calls.append((r["target"][0],remove))
+            if r["target"]==["ip6tables"]:raise m.Failure("error")
+            return True
+        with patch.object(m,"firewall_targets",return_value=[["iptables"],["ip6tables"]]),patch.object(m,"firewall_rule",side_effect=rule):
+            with self.assertRaises(m.Failure):m.sync_firewall("snell",dict(port=2000))
+            self.assertEqual(calls,[("iptables",False),("ip6tables",False),("iptables",True)])
+            self.assertEqual(json.loads((m.ROOT/".firewall-snell.json").read_text()),[])
+
+    def test_firewalld_existing_runtime_port(self):
+        entries=set()
+        def cli(args, **kwargs):
+            self.assertIn("--zone=public",args)
+            key=("--permanent" in args,args[-1].split("=",1)[1])
+            if args[-1].startswith("--query-port="):return result(rc=int(key[0]))
+            if args[-1].startswith("--query-rich-rule="):return result(rc=int(key not in entries))
+            self.assertTrue(key[0])
+            if args[-1].startswith("--add-rich-rule="):entries.add(key)
+            else:entries.remove(key)
+            return result()
+        targets=[["firewalld","public",s] for s in ("runtime","permanent")]
+        with patch.object(m,"firewall_targets",return_value=targets),patch.object(m,"run",side_effect=cli):
+            m.sync_firewall("reality",dict(port=443))
+            self.assertEqual(len(entries),1)
+            m.sync_firewall("reality")
+            self.assertFalse(entries)
+
+    def test_nft_handle(self):
+        r=dict(target=["nft","filter","input"],proto="udp",port=5000,tag="Rkit-hy2-test")
+        rule=dict(handle=43,comment=r["tag"],expr=[{"match":{"op":"==","left":{"payload":{"protocol":"udp","field":"dport"}},"right":5000}},{"accept":None}])
+        with patch.object(m,"run") as run:
+            run.return_value=result(json.dumps({"nftables":[{"rule":rule}]}))
+            m.firewall_rule(r,True)
+            run.assert_called_with(["nft","delete","rule","inet","filter","input","handle","43"])
+            rule["expr"]=[]
+            run.return_value=result(json.dumps({"nftables":[{"rule":rule}]}))
+            with self.assertRaises(m.Failure):m.firewall_rule(r,True)
+
+    def test_iptables_tag(self):
+        r=dict(target=["iptables"],proto="tcp",port=443,tag="Rkit-reality-test")
+        with patch.object(m,"run",side_effect=[result(rc=1),result(),result(),result(),result()]) as run:
+            m.firewall_rule(r)
+            m.firewall_rule(r,True)
+            calls=[c.args[0] for c in run.call_args_list]
+            self.assertEqual([a[3] for a in calls],["-C","-S","-A","-C","-D"])
+            for args in calls:
+                if args[3]!="-S":self.assertIn(r["tag"],args)
+
+    def test_terminal_drop(self):
+        r=dict(target=["iptables"],proto="tcp",port=443,tag="Rkit-reality-test")
+        lines="-A INPUT -s 192.0.2.0/24 -j DROP\n-A INPUT -j DROP"
+        with patch.object(m,"run",side_effect=[result(rc=1),result(lines),result()]) as run:
+            m.firewall_rule(r)
+            self.assertEqual(run.call_args.args[0][3:6],["-I","INPUT","2"])
+
+    def test_changed_port_failure_removes_stale_rule(self):
+        with patch.object(m,"firewall_targets",return_value=[["iptables"]]),patch.object(m,"firewall_rule",return_value=True) as rule:
+            m.sync_firewall("snell",dict(port=2000))
+            rule.side_effect=[m.Failure("add failed"),True]
+            m.configure_firewall("snell",dict(port=3000))
+            self.assertEqual(rule.call_args.args[0]["port"],2000)
+            self.assertTrue(rule.call_args.kwargs["remove"])
+
+    def test_detection(self):
+        with patch.object(m.shutil,"which",return_value=True),patch.object(m,"is_active",return_value=True),patch.object(m,"run") as run:
+            run.return_value=result("Status: active\n")
+            with self.assertRaises(m.Failure):m.firewall_targets()
+            run.side_effect=[result("Status: inactive"),result("public\n  interfaces: eth0\nprivate\n")]
+            with self.assertRaises(m.Failure):m.firewall_targets()
+        with patch.object(m,"run") as run:
+            self.assertEqual(m.firewall_targets(),[])
+            run.assert_not_called()
