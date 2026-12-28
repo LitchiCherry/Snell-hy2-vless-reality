@@ -1,0 +1,62 @@
+name: Mirror pinned HY2 and Xray cores
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - assets.lock.json
+      - .github/workflows/mirror-cores.yml
+permissions:
+  contents: write
+concurrency:
+  group: mirror-cores
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Verify and mirror immutable open-source binaries and source archives
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          cd "$work"
+          curl -fLsS --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/assets.lock.json" -o assets.lock.json
+          python3 - <<'PY'
+          import json, hashlib, subprocess
+          from pathlib import Path
+          d = json.loads(Path("assets.lock.json").read_text())
+          items=[a for a in d["assets"] if a["mirror"]] + d["sources"]
+          Path("tag").write_text(d["mirror_tag"])
+          Path("names").write_text("\n".join(a["name"] for a in items)+"\n")
+          for a in items:
+              name=a["name"]
+              subprocess.run(["curl","-fLsS","--retry","3","--max-time","240",a["url"],"-o",name],check=True)
+              h=hashlib.sha256()
+              with open(name,"rb") as f:
+                  for block in iter(lambda:f.read(1024*1024),b""):h.update(block)
+              if h.hexdigest()!=a["sha256"]:raise SystemExit("Checksum mismatch: "+name)
+              print("Verified "+name)
+          PY
+          tag="$(cat tag)"
+          mapfile -t names < names
+          # Release is a fixed mirror; never overwrite a previously published binary silently.
+          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Pinned core assets: ${tag}" --notes "Unmodified official Hysteria (MIT) and Xray (MPL-2.0) binaries, corresponding source archives and asset hashes. Snell binaries are not redistributed." \
+              assets.lock.json "${names[@]}"
+          else
+            mkdir existing
+            for f in assets.lock.json "${names[@]}"; do
+              if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$f" --dir existing >/dev/null 2>&1; then
+                cmp "$f" "existing/$f" || { echo "Existing asset differs: $f"; exit 1; }
+              else
+                gh release upload "$tag" --repo "$GITHUB_REPOSITORY" "$f"
+              fi
+            done
+          fi
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets
