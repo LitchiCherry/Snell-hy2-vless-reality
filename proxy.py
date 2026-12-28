@@ -620,52 +620,144 @@ def migrate(p):
     print("已迁移所选协议，其他协议未动。原安装备份："+str(backup))
     show(p)
 
-def show(p):
-    if old_owned(p):
-        print("当前为 v1 旧核心；可选择 10 单独迁移。");print_client(p,read_meta(p));return
-    if not owned(p):
-        e=ext(p)
-        if e:
-            if p=="snell":
-                m=legacy_snell_meta(); print("外部 Snell：",m["version"],"端口",m["port"])
-                if confirm("显示完整节点凭据？"):
-                    srv=host(prompt("客户端公网地址"));m["server"]=srv;print_client(p,m)
-            else: print(f"检测到外部 {PROTO[p]}：{e[0]}，配置 {e[1]}。保留原管理方式，不读取或覆盖私钥。")
-        else: print("未安装。")
-        return
-    m=json.loads(meta(p).read_text())
-    print_client(p,m)
+def snell_version(m):
+    v=str(m["version"]).split(".")[0]
+    if v not in ("4","5","6"):raise Failure("Snell 版本未知，不能生成有效节点。")
+    return int(v)
 
-def print_client(p,m):
-    h=m["server"];port=m["port"];qp=urllib.parse.urlencode
+def node_name(p,m):
+    return "Snell-v"+str(snell_version(m)) if p=="snell" else {"hy2":"HY2","reality":"VLESS-Reality"}[p]
+
+def certificate_pin(p):
+    return fingerprint(cfgdir(p)/"cert.pem").replace(":","").lower()
+
+def mihomo_node(p,m):
+    node={"name":node_name(p,m),"type":{"snell":"snell","hy2":"hysteria2","reality":"vless"}[p],
+          "server":m["server"],"port":int(m["port"]),"udp":True}
     if p=="snell":
-        version=m["version"].split(".")[0]
-        if not version.isdigit(): version=prompt("请输入实际 Snell 大版本(4/5/6)")
-        if version not in ("4","5","6"): raise Failure("版本未知，拒绝生成错误配置。")
-        mode=", mode = "+m["mode"] if version=="6" and m.get("mode","default")!="default" else ""
-        if version in ("4","5") and m.get("obfs_mode")=="http":mode+=", obfs = http"
-        print(f"Snell = snell, {h}, {port}, psk = {m['password']}, version = {version}{mode}")
-        return
+        v=snell_version(m);node.update(psk=m["password"],version=v)
+        if v==6:node["mode"]=m.get("mode","default")
+        elif m.get("obfs_mode")=="http":node["obfs-opts"]={"mode":"http"}
+    elif p=="hy2":
+        node.update(password=m["password"],sni=m["sni"],**{"skip-cert-verify":False,"fingerprint":certificate_pin(p)})
+        if m.get("obfs"):node.update(obfs="salamander",**{"obfs-password":m["obfs"]})
+        if m.get("hop"):node.update(ports=f"{m['hop'][0]}-{m['hop'][1]}",**{"hop-interval":30})
+    else:
+        node.update(uuid=m["uuid"],network="tcp",tls=True,flow="xtls-rprx-vision",servername=m["sni"],
+                    **{"client-fingerprint":"chrome","packet-encoding":"xudp","reality-opts":{"public-key":m["public"],"short-id":m["shortid"]}})
+    return node
+
+def mihomo_yaml(nodes):
+    # No PyYAML dependency; JSON-quoted string scalars are valid YAML double quoted strings.
+    def lines(d,indent):
+        for key,val in d.items():
+            if isinstance(val,dict):
+                yield " "*indent+key+":"
+                yield from lines(val,indent+2)
+            else:yield " "*indent+key+": "+json.dumps(val,ensure_ascii=False)
+    out=["proxies:"]
+    for d in nodes:
+        vals=list(lines(d,4))
+        out.append("  - "+vals[0].lstrip());out.extend(vals[1:])
+    return "\n".join(out)
+
+def loon_quote(value):
+    text=str(value)
+    # Loon documents quoted commas but not embedded quote/backslash escaping.
+    if any(ord(c)<32 or ord(c)==127 or c in '"\\' for c in text):
+        raise Failure("凭据含 Loon 文档未明确支持的引号、反斜杠或控制字符；请在客户端手工填写或使用 Mihomo。")
+    return '"'+text+'"'
+
+def loon_node(p,m):
+    h=m["server"];h=f"[{h}]" if ":" in h else h
+    common=[h,str(m["port"])]
+    if p=="snell":
+        v=snell_version(m)
+        if v==6:raise Failure("Loon 官方单节点文档仅支持 Snell V4/V5。V6 请改用支持 V6 的 Mihomo，或单独切换 Snell 至 V5。")
+        fields=["Snell",*common,loon_quote(m["password"]),f"version={v}"]
+        if m.get("obfs_mode")=="http":fields.append("obfs=http")
+    elif p=="hy2":
+        fields=["Hysteria2",*common,loon_quote(m["password"]),f"sni={m['sni']}",
+                "skip-cert-verify=false","tls-cert-sha256="+certificate_pin(p)]
+        if m.get("obfs"):fields.append("salamander-password="+loon_quote(m["obfs"]))
+        if m.get("hop"):fields.extend([f'server-ports="{m["hop"][0]}:{m["hop"][1]}"',"hop-interval=30"])
+    else:
+        fields=["VLESS",*common,loon_quote(m["uuid"]),"transport=tcp","flow=xtls-rprx-vision",
+                "public-key="+loon_quote(m["public"]),"short-id="+m["shortid"],"over-tls=true",
+                "sni="+m["sni"],"tls-profile=chrome"]
+    return node_name(p,m)+" = "+",".join(fields+["udp=true","block-quic=false"])
+
+def share_uri(p,m):
+    h=m["server"];port=m["port"];qp=urllib.parse.urlencode
+    if p=="snell":raise Failure("Snell 请使用已核实的 Mihomo 或 Loon 文本格式。")
     if p=="hy2":
-        pin=fingerprint(cfgdir(p)/"cert.pem")
-        q={"sni":m["sni"],"insecure":"1","pinSHA256":pin}
+        pin=fingerprint(cfgdir(p)/"cert.pem");q={"sni":m["sni"],"insecure":"1","pinSHA256":pin}
         if m.get("obfs"):q.update({"obfs":"salamander","obfs-password":m["obfs"]})
         dest=endpoint(h,port)
         if m.get("hop"):dest=endpoint(h,f"{m['hop'][0]}-{m['hop'][1]}")
-        print("hysteria2://"+urllib.parse.quote(m["password"],safe="")+"@"+dest+"?"+qp(q)+"#HY2")
-        print("证书 SHA-256（用于验证，不建议关闭验证后不设指纹）："+pin)
-        clash={"name":"HY2","type":"hysteria2","server":h,"port":port,"password":m["password"],"sni":m["sni"],
-               "skip-cert-verify":True,"fingerprint":pin}
-        if m.get("hop"):clash["ports"]=f"{m['hop'][0]}-{m['hop'][1]}"
-        if m.get("obfs"):clash.update({"obfs":"salamander","obfs-password":m["obfs"]})
-        print(jd({"proxies":[clash]}))
+        return "hysteria2://"+urllib.parse.quote(m["password"],safe="")+"@"+dest+"/?"+qp(q)+"#HY2"
+    q={"type":"tcp","security":"reality","flow":"xtls-rprx-vision","encryption":"none","sni":m["sni"],
+       "fp":"chrome","pbk":m["public"],"sid":m["shortid"]}
+    return f"vless://{m['uuid']}@{endpoint(h,port)}?{qp(q)}#REALITY"
+
+def export_nodes(records,fmt="both"):
+    if not records:
+        print("没有可导出的节点。");return
+    if fmt in ("both","mihomo"):
+        nodes=[]
+        for p,m in records:
+            try:nodes.append(mihomo_node(p,m))
+            except (Failure,OSError,KeyError,ValueError) as e:print(f"{PROTO[p]} Mihomo 导出失败：{e}")
+        if nodes:print("\n=== Mihomo / Clash Meta YAML（复制 proxies 节点） ===\n"+mihomo_yaml(nodes))
+    if fmt in ("both","loon"):
+        lines=[]
+        for p,m in records:
+            try:lines.append(loon_node(p,m))
+            except (Failure,OSError,KeyError,ValueError) as e:print(f"{PROTO[p]} Loon 导出：{e}")
+        if lines:print("\n=== Loon（复制至 [Proxy]） ===\n[Proxy]\n"+"\n".join(lines))
+    if fmt=="uri":
+        for p,m in records:
+            try:print(share_uri(p,m))
+            except (Failure,OSError,KeyError,ValueError) as e:print(f"{PROTO[p]} 分享链接：{e}")
+
+def node_metadata(p):
+    if ownership(p):return read_meta(p)
+    if ext(p) and p=="snell":
+        m=legacy_snell_meta()
+        print("外部 Snell：",m["version"],"端口",m["port"])
+        m["server"]=host(prompt("客户端公网地址"))
+        cp=configparser.ConfigParser(interpolation=None);cp.read(LEGACY["snell"][1])
+        m["obfs_mode"]=cp["snell-server"].get("obfs","none")
+        return m
+    if ext(p):print(f"外部 {PROTO[p]} 非本脚本管理，不读取私钥或猜测节点配置。")
+    else:print(f"{PROTO[p]} 未安装。")
+    return None
+
+def show(p):
+    if owned(p) or old_owned(p):print_client(p,read_meta(p))
     else:
-        q={"type":"tcp","security":"reality","flow":"xtls-rprx-vision","encryption":"none","sni":m["sni"],
-           "fp":"chrome","pbk":m["public"],"sid":m["shortid"]}
-        print(f"vless://{m['uuid']}@{endpoint(h,port)}?{qp(q)}#REALITY")
-        print(jd({"proxies":[{"name":"REALITY","type":"vless","server":h,"port":port,"uuid":m["uuid"],
-                 "network":"tcp","tls":True,"flow":"xtls-rprx-vision","servername":m["sni"],
-                 "client-fingerprint":"chrome","reality-opts":{"public-key":m["public"],"short-id":m["shortid"]}}]}))
+        rec=node_metadata(p)
+        if rec:print_client(p,rec)
+
+def print_client(p,m):export_nodes([(p,m)],"both")
+
+def export_menu(p=None):
+    if p is None:
+        print("1 Snell  2 HY2  3 VLESS REALITY  4 全部已管理节点  0 返回")
+        v=prompt("选择节点")
+        if v=="0":return
+        if v=="4":protocols=tuple(q for q in PROTO if ownership(q))
+        elif v in ("1","2","3"):protocols=(tuple(PROTO)[int(v)-1],)
+        else:return
+    else:protocols=(p,)
+    print("1 Mihomo YAML  2 Loon 文本  3 同时输出  4 分享 URI(HY2/REALITY)  0 返回")
+    fmt={"1":"mihomo","2":"loon","3":"both","4":"uri"}.get(prompt("选择格式","3"))
+    if not fmt:return
+    records=[]
+    for q in protocols:
+        x=node_metadata(q)
+        if x:records.append((q,x))
+    export_nodes(records,fmt)
 
 def hopping_rules(m):
     h=m.get("hop")
@@ -775,11 +867,11 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         print("\n=== "+PROTO[p]+" ===")
-        print("1 安装  2 节点配置  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  0 返回")
+        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  0 返回")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
-            elif k=="2":show(p)
+            elif k=="2":export_menu(p)
             elif k=="3":
                 modify(p)
             elif k=="4":
@@ -805,10 +897,13 @@ def main():
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 安装本地快捷命令 shv-proxy\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 安装本地快捷命令 shv-proxy\n5 节点配置导出（Mihomo / Loon）\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
+            elif k=="5":
+                try:export_menu()
+                except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("导出失败："+str(e))
             elif k=="4":
                 if confirm("安装管理脚本快捷命令？"):install_shortcut();print("以后输入 shv-proxy 即可。")
 if __name__=="__main__":

@@ -97,6 +97,37 @@ class Regression(unittest.TestCase):
                 info=m.legacy_snell_meta()
                 self.assertEqual("6.0.0",info["version"])
                 self.assertEqual("6",m.normalize_old("snell",info)["version"])
+    def test_client_exports(self):
+        base={"server":"2001:db8::1","port":12345,"password":"test,password123","version":"5","mode":"unshaped"}
+        v5=m.mihomo_node("snell",base)
+        self.assertEqual(v5["version"],5);self.assertNotIn("mode",v5)
+        line=m.loon_node("snell",base)
+        self.assertIn('Snell,[2001:db8::1],12345,"test,password123",version=5',line)
+        v6=dict(base,version="6")
+        self.assertEqual("unshaped",m.mihomo_node("snell",v6)["mode"])
+        with self.assertRaises(m.Failure):m.loon_node("snell",v6)
+        hy2=dict(base,sni="example.com",obfs="obfs,password",hop=[20000,20100])
+        with patch.object(m,"certificate_pin",return_value="a"*64):
+            hy=m.mihomo_node("hy2",hy2)
+            self.assertFalse(hy["skip-cert-verify"]);self.assertEqual(hy["fingerprint"],"a"*64)
+            self.assertEqual(hy["ports"],"20000-20100")
+            line=m.loon_node("hy2",hy2)
+            self.assertIn('server-ports="20000:20100"',line);self.assertIn("tls-cert-sha256="+"a"*64,line)
+            self.assertIn('salamander-password="obfs,password"',line)
+        real=dict(base,uuid="123e4567-e89b-12d3-a456-426614174000",sni="example.com",public="a"*43,private="never-export-this-private-key",shortid="0123456789abcdef")
+        r=m.mihomo_node("reality",real);line=m.loon_node("reality",real)
+        text=m.mihomo_yaml([v5,hy,r])
+        self.assertTrue(text.startswith("proxies:\n  - name:"))
+        self.assertIn('      short-id: "0123456789abcdef"',text)
+        self.assertIn('public-key="'+"a"*43+'"',line);self.assertNotIn(real["private"],text+line)
+        self.assertIn("transport=tcp,flow=xtls-rprx-vision",line)
+        with self.assertRaises(m.Failure):m.loon_quote('unsupported"quote')
+    def test_export_menu_select(self):
+        rec={"version":"5","port":12345,"password":"abcdefghijklmnop","server":"127.0.0.1"}
+        with patch.object(m,"prompt",side_effect=["1","2"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+            m.export_menu();out.assert_called_once_with([("snell",rec)],"loon")
+        with patch.object(m,"prompt",return_value="1"),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+            m.export_menu("snell");out.assert_called_once_with([("snell",rec)],"mihomo")
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
