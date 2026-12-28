@@ -1,0 +1,26 @@
+The SHV manager is independently implemented using the documented interfaces of
+the following software. It does not embed the original three installation
+scripts or run them dynamically:
+- https://github.com/yaog6700-bit/snell-v6 (no redistribution license identified)
+- https://github.com/seagullz4/hysteria2 (GPL-2.0)
+- https://github.com/mack-a/v2ray-agent (AGPL-3.0)
+
+Core assets are unmodified official binaries. See assets.lock.json for exact
+versions, upstream origins and SHA-256 checksums. The mirror release provides
+the corresponding source archives, including upstream license texts:
+- Hysteria (MIT), source commit 9e099131c474a699d2c310bab676d0d717c497f0
+  https://github.com/HyNetworks/hysteria/tree/9e099131c474a699d2c310bab676d0d717c497f0
+- Xray-core (MPL-2.0), source commit cb0b20ee851d7fd68a903756b0c6ae3cd6486349
+  https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349
+  The original ZIP includes upstream LICENSE and README. The manager extracts
+  only the xray executable, not the bundled optional geodata, and uses no
+  geosite/geoip rules.
+
+Snell remains proprietary. No public redistribution permission was found.
+The script fetches only fixed official ZIP URLs, verifies a locally recorded
+SHA-256, and caches them on the deployment host. A copy previously downloaded
+by the user may be supplied using SHV_ASSET_DIR. Do not upload proprietary
+binaries to the public repository without verified permission.
+
+System Python, OpenSSL, iproute2 and optional nftables are installed via the
+operating system's trusted package manager rather than redistributed here.
