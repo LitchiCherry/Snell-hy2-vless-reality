@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SHV-PROXY MANAGER
-# 独立实现：统一管理 Snell / Hysteria 2 / Xray VLESS REALITY。
-# Upstream protocol binaries remain separate; no external installer is executed.
+# 独立实现：三协议均使用 sing-box，每项独立进程、配置、备份。
+# 同一校验过的归档供三个服务各自安装，不共享可变的可执行文件。
 import argparse
 import configparser
 import contextlib
@@ -23,153 +23,47 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
-import zipfile
+import tarfile
 from pathlib import Path
 
-VERSION = "1.0.0"
+VERSION = "2.0.0"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
-LOCK = {'mirror_tag': 'cores-2026-12-28',
- 'assets': [{'protocol': 'hy2',
-             'arch': '386',
-             'version': '2.14.1',
-             'name': 'hysteria-linux-386',
-             'sha256': '1e3a843c2ce629f884a7d4ba4f734afcf8f92be3822b9f055de14071ebc6c1c4',
-             'url': 'https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-386',
-             'mirror': True},
-            {'protocol': 'hy2',
+LOCK = {'mirror_tag': 'sing-box-1.14.11',
+ 'core_version': '1.14.11',
+ 'revision': 'dd41fd809165ededc39f55d8017713cc7a223b30',
+ 'assets': [{'protocol': 'sing-box',
+             'version': '1.14.11',
              'arch': 'amd64',
-             'version': '2.14.1',
-             'name': 'hysteria-linux-amd64',
-             'sha256': '365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115',
-             'url': 'https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-amd64',
+             'name': 'sing-box-1.14.11-linux-amd64.tar.gz',
+             'sha256': '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec',
+             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz',
              'mirror': True},
-            {'protocol': 'hy2',
+            {'protocol': 'sing-box',
+             'version': '1.14.11',
              'arch': 'arm64',
-             'version': '2.14.1',
-             'name': 'hysteria-linux-arm64',
-             'sha256': '01dc94b66fbe0b59e8ccfcc9884bf86436f705aa85d5ad91b41e4392edc2ac18',
-             'url': 'https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-arm64',
+             'name': 'sing-box-1.14.11-linux-arm64.tar.gz',
+             'sha256': 'ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182',
+             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz',
              'mirror': True},
-            {'protocol': 'hy2',
+            {'protocol': 'sing-box',
+             'version': '1.14.11',
+             'arch': '386',
+             'name': 'sing-box-1.14.11-linux-386.tar.gz',
+             'sha256': 'fd8cd6b78cfd2b6cfd6a126da609adda03a7ced5de812e98b026abdaf4f04a8b',
+             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-386.tar.gz',
+             'mirror': True},
+            {'protocol': 'sing-box',
+             'version': '1.14.11',
              'arch': 'armv7',
-             'version': '2.14.1',
-             'name': 'hysteria-linux-arm',
-             'sha256': '9bf65ae191a76abac803020cf6921c0e8d1d9207831dbd2fc326c432c78ab0c8',
-             'url': 'https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-arm',
-             'mirror': True},
-            {'protocol': 'reality',
-             'arch': '386',
-             'version': '26.12.22',
-             'name': 'Xray-linux-32.zip',
-             'sha256': '7278989980b02dabd7935bfa43de8a970b5f3cd5695df80b69dbf20953bdb774',
-             'url': 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-32.zip',
-             'mirror': True},
-            {'protocol': 'reality',
-             'arch': 'amd64',
-             'version': '26.12.22',
-             'name': 'Xray-linux-64.zip',
-             'sha256': '70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e',
-             'url': 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip',
-             'mirror': True},
-            {'protocol': 'reality',
-             'arch': 'arm64',
-             'version': '26.12.22',
-             'name': 'Xray-linux-arm64-v8a.zip',
-             'sha256': '8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6',
-             'url': 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-arm64-v8a.zip',
-             'mirror': True},
-            {'protocol': 'reality',
-             'arch': 'armv7',
-             'version': '26.12.22',
-             'name': 'Xray-linux-arm32-v7a.zip',
-             'sha256': 'e3cc6a228c80c19083cb5a4499d84c060bfa27f8273af22ef88a74ca0aa3cfe6',
-             'url': 'https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-arm32-v7a.zip',
-             'mirror': True},
-            {'protocol': 'snell',
-             'arch': '386',
-             'version': '4.1.1',
-             'name': 'snell-server-v4.1.1-linux-i386.zip',
-             'sha256': '09579fceebf69ff291453b8e252a9f74c7ca82246ec8572a6e2376008df25ae1',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-i386.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'amd64',
-             'version': '4.1.1',
-             'name': 'snell-server-v4.1.1-linux-amd64.zip',
-             'sha256': 'cc2271b79c7506888b34e651e8741b3aa7fc7d5f60aa65ef8bb096f3313a193b',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-amd64.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'arm64',
-             'version': '4.1.1',
-             'name': 'snell-server-v4.1.1-linux-aarch64.zip',
-             'sha256': '38d4cdc03dcdb3608af8594df83e1795265167fafc5d802f815148908902d758',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-aarch64.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'armv7',
-             'version': '4.1.1',
-             'name': 'snell-server-v4.1.1-linux-armv7l.zip',
-             'sha256': 'd00b98ed803be4039f0f0630b810932cd3d3d87ee3e6ed224106fdc63347d8e6',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-armv7l.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': '386',
-             'version': '5.0.1',
-             'name': 'snell-server-v5.0.1-linux-i386.zip',
-             'sha256': '6a3e30928315427d6f747f26408d0f74eb88f460344d0e1fcb3f7c32c708a09d',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-i386.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'amd64',
-             'version': '5.0.1',
-             'name': 'snell-server-v5.0.1-linux-amd64.zip',
-             'sha256': '9bea1c2b9e35b73b31634856c04d18c393072b9e5dcde6a32781d8b8f908c539',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-amd64.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'arm64',
-             'version': '5.0.1',
-             'name': 'snell-server-v5.0.1-linux-aarch64.zip',
-             'sha256': '2f178bf5ac468ce1a130454efa40a0603fbbe4e47ecc4880a989f4abc7f824cf',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-aarch64.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'armv7',
-             'version': '5.0.1',
-             'name': 'snell-server-v5.0.1-linux-armv7l.zip',
-             'sha256': '14489f3e857569c8835dd3598b7ea6bca5371d4290ac7cf0f6c8dfb3381c1fb2',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-armv7l.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': '386',
-             'version': '6.0.0',
-             'name': 'snell-server-v6.0.0-linux-i386.zip',
-             'sha256': '67060ef79ac4ef0bb64c520302396620b3a06f8f6d5ceb450be283e4fa749335',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-i386.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'amd64',
-             'version': '6.0.0',
-             'name': 'snell-server-v6.0.0-linux-amd64.zip',
-             'sha256': '8a9c4463ca87cfa5eaa37c6af0d37ab93ea275aa12391985bb2a375ca3abd7f2',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-amd64.zip',
-             'mirror': False},
-            {'protocol': 'snell',
-             'arch': 'arm64',
-             'version': '6.0.0',
-             'name': 'snell-server-v6.0.0-linux-aarch64.zip',
-             'sha256': 'a0b2915cbc77dc3baf8fa069e741c20808d8a10c3a8a93e709a0a580645c3bd7',
-             'url': 'https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-aarch64.zip',
-             'mirror': False}],
- 'sources': [{'name': 'Xray-core-source-cb0b20e.tar.gz',
-              'url': 'https://codeload.github.com/XTLS/Xray-core/tar.gz/cb0b20ee851d7fd68a903756b0c6ae3cd6486349',
-              'sha256': 'a55f21461fa9846cdd365be2664b1a575d72c1b0c9d5c0c386e799bda6cf99cd',
-              'license': 'MPL-2.0'},
-             {'name': 'Hysteria-source-9e09913.tar.gz',
-              'url': 'https://codeload.github.com/HyNetworks/hysteria/tar.gz/9e099131c474a699d2c310bab676d0d717c497f0',
-              'sha256': '4c955a88d9d6b536a8c88d879b7a3c109da93ca5af1f59ff866e4d118a797f1a',
-              'license': 'MIT'}]}
+             'name': 'sing-box-1.14.11-linux-armv7.tar.gz',
+             'sha256': 'a5ab2c914082f3f3c20fbb3608ffcc7fc13ca134889a0925dd46e0b64216e137',
+             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-armv7.tar.gz',
+             'mirror': True}],
+ 'sources': [{'name': 'sing-box-source-dd41fd8.tar.gz',
+              'sha256': '1d28fdc10a4145876fb20f10f95b9294aaaa76ba17bec76d419731286f4f8f64',
+              'url': 'https://github.com/SagerNet/sing-box/archive/dd41fd809165ededc39f55d8017713cc7a223b30.tar.gz'}]}
+CORE_VERSION = LOCK["core_version"]
+
 ROOT = Path("/etc/shv-proxy")
 BIN = Path("/usr/local/lib/shv-proxy")
 CACHE = Path("/var/cache/shv-proxy")
@@ -177,7 +71,8 @@ BACKUP = Path("/var/backups/shv-proxy")
 UNIT = Path("/etc/systemd/system")
 SHORTCUT = Path("/usr/local/sbin/shv-proxy")
 PROTO = {"snell": "Snell", "hy2": "Hysteria2", "reality": "VLESS REALITY (Vision)"}
-BINNAME = {"snell": "snell-server", "hy2": "hysteria", "reality": "xray"}
+BINNAME = {p:"sing-box" for p in PROTO}
+OLD_BINNAME = {"snell":"snell-server","hy2":"hysteria","reality":"xray"}
 LEGACY = {
     "snell": ("snell.service", Path("/etc/snell/snell-server.conf"), Path("/usr/local/bin/snell-server")),
     "hy2": ("hysteria-server.service", Path("/etc/hysteria/config.yaml"), Path("/usr/local/bin/hysteria")),
@@ -239,12 +134,19 @@ def copy(p, dest, mode=0o600):
 def jd(data): return json.dumps(data, ensure_ascii=False, indent=2) + "\n"
 def cfgdir(p): return ROOT / p
 def bindir(p): return BIN / p
-def conf(p): return cfgdir(p) / ("snell-server.conf" if p=="snell" else "config.json")
+def conf(p): return cfgdir(p) / "config.json"
 def meta(p): return cfgdir(p) / "meta.json"
 def binary(p): return bindir(p) / BINNAME[p]
 def service(p): return f"shv-{p}.service"
 def unitpath(p): return UNIT / service(p)
-def owned(p): return meta(p).is_file() and unitpath(p).is_file() and binary(p).is_file()
+def read_meta(p): return json.loads(meta(p).read_text())
+def owned(p):
+    if not (meta(p).is_file() and unitpath(p).is_file() and binary(p).is_file()): return False
+    return read_meta(p).get("backend")=="sing-box"
+def old_owned(p):
+    if not (meta(p).is_file() and unitpath(p).is_file() and (bindir(p)/OLD_BINNAME[p]).is_file()):return False
+    return not read_meta(p).get("backend")
+def ownership(p): return owned(p) or old_owned(p)
 
 def is_active(unit):
     return run(["systemctl","is-active","--quiet",unit],check=False).returncode==0
@@ -285,7 +187,7 @@ def listening():
             if m: used.add((cols[0].lower(),int(m.group(1))))
     return used
 def configured_port(p):
-    if not owned(p): return None
+    if not ownership(p): return None
     try: return int(json.loads(meta(p).read_text())["port"])
     except (OSError, ValueError, KeyError): return None
 
@@ -307,7 +209,7 @@ def free_port(n, exclude=None, ignore_hop=False, used_ports=None):
                 raise Failure(f"端口 {n} 出现在已有 {PROTO[legacy]} 配置中。")
         except OSError: pass
     # Prevent overlap with configured HY2 hopping range.
-    if owned("hy2") and not ignore_hop:
+    if ownership("hy2") and not ignore_hop:
         h=json.loads(meta("hy2").read_text()).get("hop")
         if h and h[0]<=n<=h[1]: raise Failure("端口与本脚本 HY2 跳跃范围重叠。")
 
@@ -344,11 +246,11 @@ def sha(p):
     with p.open("rb") as f:
         for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
     return h.hexdigest()
-def asset(p,version,arch=None):
+def asset(p="sing-box",version=CORE_VERSION,arch=None):
     arch=arch or ARCH.get(platform.machine())
     for a in LOCK["assets"]:
-        if (a["protocol"],a["version"],a["arch"])==(p,version,arch): return a
-    raise Failure(f"没有固定的 {p} {version} / {arch} 资源。")
+        if (a["protocol"],a["version"],a["arch"])==("sing-box",version,arch): return a
+    raise Failure(f"没有固定的 sing-box {version} / {arch} 资源。")
 def obtain(a):
     mkdir(CACHE)
     path=CACHE/a["name"]
@@ -357,57 +259,47 @@ def obtain(a):
             if sha(local)!=a["sha256"]:
                 raise Failure(f"{local.name} SHA-256 校验失败；请删除损坏文件或更换正确文件。")
             return local
-    # Open-source cores are fetched only from our versioned mirror. No silent
-    # fallback to changing upstream scripts/releases. Proprietary Snell is fetched
-    # only from its official versioned URL and cached, never redistributed.
-    url=(f"https://github.com/{REPO}/releases/download/{LOCK['mirror_tag']}/{a['name']}"
-         if a["mirror"] else a["url"])
+    url=f"https://github.com/{REPO}/releases/download/{LOCK['mirror_tag']}/{a['name']}"
     fd,n=tempfile.mkstemp(prefix=".asset-",dir=CACHE); os.close(fd); tmp=Path(n)
     try:
         print("下载固定资源："+a["name"],flush=True)
         try:
-            with urllib.request.urlopen(url,timeout=45) as r, tmp.open("wb") as w:
+            with urllib.request.urlopen(url,timeout=60) as r, tmp.open("wb") as w:
                 shutil.copyfileobj(r,w)
         except Exception as e:
-            raise Failure("资源不可用。可将校验一致的文件放在 SHV_ASSET_DIR 目录后重试；不会改动现有节点。") from e
+            raise Failure("固定镜像不可用。可将校验一致的文件放在 SHV_ASSET_DIR 目录后重试；不会改动现有节点。") from e
         if sha(tmp)!=a["sha256"]: raise Failure("下载资源 SHA-256 不匹配，已拒绝安装。")
         os.chmod(tmp,0o600); os.replace(tmp,path); return path
     finally:
         tmp.unlink(missing_ok=True)
 
 def stage_binary(p,version,dest):
-    a=asset(p,version); src=obtain(a); name=BINNAME[p]
-    if src.suffix==".zip":
-        with zipfile.ZipFile(src) as z:
-            if name not in z.namelist(): raise Failure("压缩包缺少对应内核。")
-            write(dest,z.read(name),0o755)
-    else: copy(src,dest,0o755)
-    if p=="snell":
-        # ldd catches dynamic-library problems (v6 may need c-ares/libsodium).
-        if shutil.which("ldd"):
-            res=run(["ldd",dest],check=False)
-            if "not found" in res.stdout: raise Failure("Snell 缺少动态库；Debian/Ubuntu 请检查 libc-ares2 和 libsodium23。")
-    else: run([dest,"version"])
+    a=asset(version=version); src=obtain(a)
+    with tarfile.open(src,"r:gz") as t:
+        names=[m for m in t.getmembers() if m.isfile() and Path(m.name).name=="sing-box"]
+        if len(names)!=1:raise Failure("压缩包缺少唯一的 sing-box 内核。")
+        with t.extractfile(names[0]) as f:write(dest,f.read(),0o755)
+    out=run([dest,"version"]).stdout
+    if f"sing-box version {version}" not in out or LOCK["revision"] not in out:
+        raise Failure("核心版本或源码修订不匹配。")
     return a
 
 def version_select(p):
     if p=="snell":
-        v=prompt("Snell 大版本 (4/5/6)",6)
-        versions={"4":"4.1.1","5":"5.0.1","6":"6.0.0"}
-        if v not in versions: raise Failure("无效版本")
-        return versions[v]
-    return "2.14.1" if p=="hy2" else "26.12.22"
+        v=prompt("Snell 协议版本 (5/6；v5 兼容 v4 TCP，不支持 v5 QUIC)",6)
+        if v not in ("5","6"): raise Failure("无效版本")
+        return v
+    return "2" if p=="hy2" else "vision"
 
-def reality_key(b,private=None):
-    r=run([b,"x25519"]+(["-i",private] if private else [])).stdout
+def reality_key(b):
+    r=run([b,"generate","reality-keypair"]).stdout
     values={}
     for l in r.splitlines():
         if ":" in l:
             k,v=l.split(":",1);values[k.strip().lower().replace(" ","")]=v.strip()
-    priv=values.get("privatekey") or private
-    pub=values.get("password(publickey)") or values.get("publickey") or values.get("password")
+    priv=values.get("privatekey");pub=values.get("publickey")
     if not priv or not pub or not re.fullmatch(r"[A-Za-z0-9_-]{43}",pub) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",priv):
-        raise Failure("无法识别 Xray x25519 密钥输出。")
+        raise Failure("无法识别 sing-box REALITY 密钥输出。")
     return priv,pub
 
 def test_target(h,p):
@@ -421,24 +313,31 @@ def test_target(h,p):
     except (OSError,ssl.SSLError) as e:
         raise Failure("目标站 TLS 验证失败，不生成 REALITY 配置；请换站点。") from e
 
+def sb_config(inbound):
+    return {"log":{"level":"warn"},"inbounds":[inbound],"outbounds":[{"type":"direct","tag":"direct"}],"route":{"final":"direct"}}
 def snell_config(m):
-    return ("[snell-server]\nlisten = 0.0.0.0:"+str(m["port"])+"\npsk = "+m["password"]+
-            "\nipv6 = false\n"+("mode = "+m["mode"]+"\n" if m["version"].startswith("6.") and m["mode"]!="default" else ""))
-def hy2_config(m, d):
-    c={"listen":":"+str(m["port"]), "auth":{"type":"password","password":m["password"]},
-       "tls":{"cert":str(d/"cert.pem"),"key":str(d/"key.pem")}}
-    if m.get("obfs"): c["obfs"]={"type":"salamander","salamander":{"password":m["obfs"]}}
-    return c
+    v=int(str(m["version"]).split(".")[0]);v=5 if v==4 else v
+    if v not in (5,6):raise Failure("Snell 不支持此版本。")
+    c={"type":"snell","tag":"snell-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],"version":v,"psk":m["password"]}
+    if v==6:c["mode"]=m.get("mode","default")
+    else:c["obfs_mode"]=m.get("obfs_mode","none")
+    return sb_config(c)
+def hy2_config(m,d):
+    c={"type":"hysteria2","tag":"hy2-in","listen":m.get("listen","::"),"listen_port":m["port"],
+       "users":[{"password":m["password"]}],"tls":{"enabled":True,"certificate_path":str(d/"cert.pem"),"key_path":str(d/"key.pem")}}
+    if m.get("obfs"):c["obfs"]={"type":"salamander","password":m["obfs"]}
+    return sb_config(c)
 def reality_config(m):
-    return {"log":{"loglevel":"warning"},"inbounds":[{"listen":"0.0.0.0","port":m["port"],"protocol":"vless",
-            "settings":{"clients":[{"id":m["uuid"],"flow":"xtls-rprx-vision"}],"decryption":"none"},
-            "streamSettings":{"network":"raw","security":"reality","realitySettings":{"show":False,
-            "target":endpoint(m["target"],m["target_port"]),"xver":0,"serverNames":[m["sni"]],
-            "privateKey":m["private"],"shortIds":[m["shortid"]]}}}],
-            "outbounds":[{"protocol":"freedom","tag":"direct"}]}
-
+    return sb_config({"type":"vless","tag":"reality-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],
+                      "users":[{"uuid":m["uuid"],"flow":"xtls-rprx-vision"}],
+                      "tls":{"enabled":True,"server_name":m["sni"],"reality":{"enabled":True,
+                           "handshake":{"server":m["target"],"server_port":m["target_port"]},
+                           "private_key":m["private"],"short_id":[m["shortid"]]}}})
 def config_text(p,m,d):
-    return snell_config(m) if p=="snell" else jd(hy2_config(m,d) if p=="hy2" else reality_config(m))
+    if p=="snell":return jd(snell_config(m))
+    if p=="hy2":return jd(hy2_config(m,d))
+    return jd(reality_config(m))
+
 def make_cert(d,sni):
     need("openssl")
     try: ipaddress.ip_address(sni); san="IP:"+sni
@@ -457,25 +356,19 @@ def fingerprint(p):
 
 def service_text(p):
     b,c=binary(p),conf(p)
-    cmd={"snell":f"{b} -c {c}","hy2":f"{b} server --disable-update-check -c {c}",
-         "reality":f"{b} run -config {c}"}[p]
+    cmd=f"{b} run -c {c}"
     hop=""
     if p=="hy2":
-        hop=f"ExecStartPre={SHORTCUT} --apply-hopping\nExecStopPost={SHORTCUT} --remove-hopping\n"
+        helper=cfgdir(p)/"hop-helper.py"
+        hop=f"ExecStartPre=/usr/bin/env python3 {helper} --apply-hopping\nExecStopPost=/usr/bin/env python3 {helper} --remove-hopping\n"
     return ("[Unit]\nDescription=SHV "+PROTO[p]+"\nAfter=network-online.target\nWants=network-online.target\n"
             "[Service]\nType=simple\nUser=root\nUMask=0077\nNoNewPrivileges=true\n"
             "LimitNOFILE=65536\nRestart=on-failure\nRestartSec=3\n"+hop+
             f"ExecStart={cmd}\n[Install]\nWantedBy=multi-user.target\n")
 def verify_config(p,b,c):
-    if p=="reality": run([b,"run","-test","-config",c])
-    elif p=="hy2":
-        data=json.loads(c.read_text())
-        run(["openssl","x509","-in",data["tls"]["cert"],"-noout"])
-        run(["openssl","pkey","-in",data["tls"]["key"],"-noout"])
-    else:
-        cp=configparser.ConfigParser(interpolation=None);cp.read(c)
-        if not cp.has_option("snell-server","psk") or not cp.has_option("snell-server","listen"):
-            raise Failure("Snell 配置缺少必要字段。")
+    # Every protocol is parsed and validated by the actual pinned core.
+    run([b,"check","-c",c])
+
 def start_check(p,u=None):
     u=u or service(p)
     run(["systemctl","restart",u]);time.sleep(2)
@@ -493,23 +386,26 @@ def save_snapshot(p):
     return d
 def restore_snapshot(p,d,was_active=True):
     if not (d/"config"/"meta.json").is_file() or not (d/"core").is_file(): raise Failure("备份不完整。")
+    if unitpath(p).is_file():run(["systemctl","stop",service(p)])
     for f in (d/"config").iterdir():
         if f.is_file() and not f.is_symlink(): copy(f,cfgdir(p)/f.name,0o600)
     copy(d/"core",binary(p),0o755); copy(d/"service",unitpath(p),0o644)
+    verify_config(p,binary(p),conf(p))
     run(["systemctl","daemon-reload"])
     if was_active: start_check(p)
     else: run(["systemctl","stop",service(p)],check=False)
 
 def collect(p,b,version):
-    m={"version":version,"port":choose_port(),"server":host(prompt("客户端连接地址（填写本机公网 IP 或自有域名）"))}
+    m={"backend":"sing-box","core_version":CORE_VERSION,"version":version,"port":choose_port(),"server":host(prompt("客户端连接地址（填写本机公网 IP 或自有域名）"))}
     if p in ("snell","hy2"): m["password"]=secret_input("认证密码")
     if p=="snell":
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 要求字母数字、下划线或短横线。")
         m["mode"]="default"
-        if version.startswith("6."):
+        if version=="6":
             choice=prompt("模式：1 默认加密；2 unshaped 加密",1)
             if choice not in ("1","2"): raise Failure("不支持明文 unsafe-raw 模式。")
             m["mode"]="unshaped" if choice=="2" else "default"
+        else:m["obfs_mode"]="none"
     elif p=="hy2":
         m["sni"]=m["server"]
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
@@ -530,20 +426,22 @@ def install_shortcut():
 
 def new_install(p):
     if owned(p): raise Failure("已安装，请选择修改或升级。")
+    if old_owned(p):raise Failure("检测到 v1 旧内核，请选择 10 迁移。")
     if ext(p): raise Failure("检测到外部已有服务，本脚本不会覆盖。可通过现有服务管理菜单查看及启停。")
     if any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p))):
         raise Failure("检测到残留文件，为保护数据不覆盖，请人工核查。")
     version=version_select(p)
     if p=="hy2": need("openssl")
     with tempfile.TemporaryDirectory() as t:
-        tmp=Path(t)/BINNAME[p];stage_binary(p,version,tmp)
+        tmp=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tmp)
         m=collect(p,tmp,version)
-        if not confirm(f"安装 {PROTO[p]} {version} 到端口 {m['port']}？"): return
+        if not confirm(f"安装 {PROTO[p]}（sing-box {CORE_VERSION}）到端口 {m['port']}？"): return
         free_port(m["port"])
         install_shortcut()
         try:
             mkdir(cfgdir(p));mkdir(bindir(p));copy(tmp,binary(p),0o755)
-            if p=="hy2": make_cert(cfgdir(p),m["sni"])
+            if p=="hy2":
+                make_cert(cfgdir(p),m["sni"]);copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
             write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
             verify_config(p,binary(p),conf(p))
             write(unitpath(p),service_text(p),0o644)
@@ -573,9 +471,12 @@ def modify(p):
     elif k=="3": m["server"]=host(prompt("客户端地址",m["server"]))
     elif k=="4":
         if p=="snell":
-            if not m["version"].startswith("6."): raise Failure("该模式设置仅适用于 Snell v6。")
-            m["mode"]=prompt("default / unshaped",m["mode"])
-            if m["mode"] not in ("default","unshaped"): raise Failure("模式无效。")
+            if m["version"]=="6":
+                m["mode"]=prompt("default / unshaped",m["mode"])
+                if m["mode"] not in ("default","unshaped"): raise Failure("模式无效。")
+            else:
+                m["obfs_mode"]=prompt("none / http",m.get("obfs_mode","none"))
+                if m["obfs_mode"] not in ("none","http"):raise Failure("混淆模式无效。")
         elif p=="hy2":
             m["obfs"]=secret_input("新 Salamander 密码") if confirm("启用 Salamander") else None
         else:
@@ -586,6 +487,7 @@ def modify(p):
     if m==old or not confirm("保存并应用该协议修改？"): return
     b=save_snapshot(p);was=is_active(service(p))
     try:
+        if was:run(["systemctl","stop",service(p)])
         write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
         verify_config(p,binary(p),conf(p))
         if was:start_check(p)
@@ -593,23 +495,24 @@ def modify(p):
         restore_snapshot(p,b,was);raise
     show(p)
 def update(p):
-    if not owned(p): raise Failure("外部安装不自动替换内核。")
-    m=json.loads(meta(p).read_text());v=version_select(p)
-    if not confirm(f"将 {PROTO[p]} {m['version']} 切换/更新至固定版本 {v}？"):return
+    if not owned(p): raise Failure("外部安装不自动替换内核；可显式选择迁移。")
+    m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
+    if not confirm(f"只将 {PROTO[p]} 切换至 sing-box {CORE_VERSION}（协议 {v}）？"):return
     with tempfile.TemporaryDirectory() as t:
-        tb=Path(t)/BINNAME[p];stage_binary(p,v,tb)
+        tb=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tb)
         b=save_snapshot(p);was=is_active(service(p))
         try:
-            m["version"]=v
-            if p=="snell":
-                if not v.startswith("6."): m["mode"]="default"
+            if was:run(["systemctl","stop",service(p)])
+            m["version"]=v;m["core_version"]=CORE_VERSION
+            if p=="snell" and v!="6":m["mode"]="default"
             write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
+            if p=="hy2":copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
             verify_config(p,tb,conf(p))
             copy(tb,binary(p),0o755)
             if was:start_check(p)
         except Exception:
             restore_snapshot(p,b,was);raise
-    print("内核更新完成，原版本和配置已备份。")
+    print("仅此协议更新完成，原核心和配置已备份。")
 
 def legacy_snell_meta():
     u,c,b=LEGACY["snell"]
@@ -634,50 +537,92 @@ def legacy_snell_backup():
     copy(c,d/"snell-server.conf");copy(b,d/"snell-server",0o700)
     return d
 
-def legacy_snell_modify():
-    u,c,b,m=legacy_snell_layout()
-    # Only edit existing keys, preserve other options/comments and the service.
-    text=c.read_text()
-    cp=configparser.ConfigParser(interpolation=None);cp.read_string(text)
-    if not re.fullmatch(r"0\.0\.0\.0:\d+",cp["snell-server"]["listen"]):raise Failure("存在复杂监听地址，不自动修改旧配置。")
-    k=prompt("1 修改端口  2 修改 PSK  0 返回")
-    if k=="1":
-        n=validate_port(prompt("新端口",m["port"]));free_port(n,exclude=m["port"])
-        text,count=re.subn(r"(?m)^([ \t]*listen[ \t]*=[ \t]*)0\.0\.0\.0:\d+[ \t]*$",lambda a:a[1]+"0.0.0.0:"+str(n),text)
-    elif k=="2":
-        pw=secret_input("新 PSK")
-        if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",pw):raise Failure("旧 Snell 的 PSK 请输入字母数字、下划线或短横线。")
-        text,count=re.subn(r"(?m)^([ \t]*psk[ \t]*=[ \t]*)[^\r\n]+$",lambda a:a[1]+pw,text)
-    else:return
-    if count!=1:raise Failure("未找到唯一配置项，拒绝修改。")
-    if not confirm("保存旧 Snell 配置且仅重启 Snell？"):return
-    d=legacy_snell_backup();was=is_active(u)
-    try:
-        write(c,text)
-        if was:start_check("snell",u)
-    except Exception:
-        copy(d/"snell-server.conf",c)
-        if was:start_check("snell",u)
-        raise
-    print("旧 Snell 已修改，其他协议未动。")
+def normalize_old(p,m):
+    m=dict(m);m["backend"]="sing-box";m["core_version"]=CORE_VERSION
+    if p=="snell":
+        v=str(m["version"]).split(".")[0]
+        if v not in ("4","5","6"):raise Failure("旧 Snell 版本不明，不能自动迁移。")
+        m["version"]="5" if v=="4" else v
+        if m.get("mode","default") not in ("default","unshaped"):raise Failure("旧 Snell 模式不支持自动迁移。")
+        if m["version"]=="6" and not 12<=len(m["password"].encode())<=255:raise Failure("Snell v6 PSK 长度须为 12–255 字节。")
+        m.setdefault("mode","default");m.setdefault("obfs_mode","none")
+    elif p=="hy2":m["version"]="2"
+    else:m["version"]="vision"
+    return m
 
-def legacy_snell_update():
-    u,c,b,m=legacy_snell_layout();v=version_select("snell")
-    if not v.startswith("6.") and re.search(r"(?m)^\s*mode\s*=",c.read_text()):raise Failure("配置含 v6 专属 mode，不能直接降级。")
-    if not confirm(f"保留 {c}，只替换旧版 Snell 内核至 {v}？"):return
+def migrate(p):
+    # Migration is explicit, transactional and limited to the selected protocol.
+    if owned(p):raise Failure("此协议已是 sing-box。")
+    old=old_owned(p)
+    if old:
+        u=service(p);m=normalize_old(p,read_meta(p))
+    elif p=="snell" and ext(p):
+        u,c,b,old_meta=legacy_snell_layout()
+        cp=configparser.ConfigParser(interpolation=None);cp.read(c)
+        sec=cp["snell-server"]
+        if set(sec)-{"listen","psk","ipv6","mode","obfs"} or not re.fullmatch(r"0\.0\.0\.0:\d+",sec["listen"]):
+            raise Failure("旧 Snell 存在自定义配置，拒绝自动迁移。")
+        if sec.get("ipv6","false").lower() not in ("false","0","no"):raise Failure("旧 Snell 使用 IPv6，需手动迁移。")
+        if sec.get("obfs","none") not in ("none","http"):raise Failure("旧 Snell 混淆模式不支持自动迁移。")
+        if any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p))):raise Failure("存在旧管理文件，不覆盖。")
+        old_meta["server"]=host(prompt("客户端公网地址"));old_meta["obfs_mode"]=sec.get("obfs","none")
+        m=normalize_old(p,old_meta)
+    else:raise Failure("仅迁移本项目 v1 服务或已核实的外部 Snell，其他外部安装保持不动。")
+    # Existing old port is intentionally reused. Stopped external services are not
+    # allowed to overwrite a port now reserved or occupied by another service.
+    active=is_active(u)
+    if not active:
+        if any(port==m["port"] for _,port in listening()):raise Failure("旧端口正在被其他服务占用。")
+    for other in PROTO:
+        if other!=p and configured_port(other)==m["port"]:raise Failure("旧端口与另一托管协议冲突。")
+    if not confirm(f"仅迁移 {PROTO[p]} 到 sing-box，保留原端口、认证数据和备份？"):return
     with tempfile.TemporaryDirectory() as t:
-        tb=Path(t)/"snell-server";stage_binary("snell",v,tb)
-        d=legacy_snell_backup();was=is_active(u)
+        tb=Path(t)/"sing-box";stage_binary(p,CORE_VERSION,tb)
+        install_shortcut()
+        enabled=run(["systemctl","is-enabled","--quiet",u],check=False).returncode==0
+        backup=BACKUP/("migration-"+p)/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3));mkdir(backup)
+        if old:
+            shutil.copytree(cfgdir(p),backup/"config",copy_function=shutil.copy2)
+            shutil.copytree(bindir(p),backup/"bin",copy_function=shutil.copy2)
+            copy(unitpath(p),backup/"service")
+        else:
+            copy(c,backup/"snell-server.conf");copy(b,backup/"snell-server",0o700)
+        write(backup/"state.json",jd({"service":u,"enabled":enabled,"active":active}))
+        stopped=False
         try:
-            copy(tb,b,0o755)
-            if was:start_check("snell",u)
+            run(["systemctl","stop",u]);stopped=True
+            # In source migration the old service remains disabled, not deleted.
+            if any(port==m["port"] for _,port in listening()):raise Failure("停止旧服务后端口仍被占用。")
+            mkdir(cfgdir(p));mkdir(bindir(p));copy(tb,binary(p),0o755)
+            if p=="hy2":copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
+            write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
+            verify_config(p,binary(p),conf(p))
+            write(unitpath(p),service_text(p),0o644);run(["systemctl","daemon-reload"])
+            start_check(p)
+            if not active:run(["systemctl","stop",service(p)])
+            if enabled:run(["systemctl","enable",service(p)])
+            if not old and enabled:run(["systemctl","disable",u])
+            if old:
+                (bindir(p)/OLD_BINNAME[p]).unlink(missing_ok=True)
+                if p=="snell":(cfgdir(p)/"snell-server.conf").unlink(missing_ok=True)
         except Exception:
-            copy(d/"snell-server",b,0o755)
-            if was:start_check("snell",u)
+            if stopped:
+                run(["systemctl","stop",service(p)],check=False)
+                if not old:run(["systemctl","disable",service(p)],check=False)
+                unitpath(p).unlink(missing_ok=True)
+                shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
+                if old:
+                    shutil.copytree(backup/"config",cfgdir(p));shutil.copytree(backup/"bin",bindir(p));copy(backup/"service",unitpath(p),0o644)
+                run(["systemctl","daemon-reload"],check=False)
+                if enabled:run(["systemctl","enable",u],check=False)
+                if active:run(["systemctl","start",u],check=False)
             raise
-    print("旧 Snell 内核已更新，配置原样保留。备份："+str(d))
+    print("已迁移所选协议，其他协议未动。原安装备份："+str(backup))
+    show(p)
 
 def show(p):
+    if old_owned(p):
+        print("当前为 v1 旧核心；可选择 10 单独迁移。");print_client(p,read_meta(p));return
     if not owned(p):
         e=ext(p)
         if e:
@@ -697,7 +642,8 @@ def print_client(p,m):
         version=m["version"].split(".")[0]
         if not version.isdigit(): version=prompt("请输入实际 Snell 大版本(4/5/6)")
         if version not in ("4","5","6"): raise Failure("版本未知，拒绝生成错误配置。")
-        mode=", mode = "+m["mode"] if version=="6" and m["mode"]!="default" else ""
+        mode=", mode = "+m["mode"] if version=="6" and m.get("mode","default")!="default" else ""
+        if version in ("4","5") and m.get("obfs_mode")=="http":mode+=", obfs = http"
         print(f"Snell = snell, {h}, {port}, psk = {m['password']}, version = {version}{mode}")
         return
     if p=="hy2":
@@ -778,12 +724,14 @@ def uninstall(p):
 def status():
     for p in PROTO:
         if owned(p):
-            m=json.loads(meta(p).read_text());print(f"{PROTO[p]} | 本脚本 | {m['version']} | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
+            m=json.loads(meta(p).read_text());print(f"{PROTO[p]} | 本脚本 | {m['version']} / sing-box {m['core_version']} | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
+        elif old_owned(p):
+            m=read_meta(p);print(f"{PROTO[p]} | v1 旧核心（可单独迁移） | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
         elif ext(p):
             u,c,b=ext(p);print(f"{PROTO[p]} | 外部既有服务 | {u} | {'运行' if is_active(u) else '停止'}")
         else: print(PROTO[p]+" | 未安装")
 def action(p):
-    e=ext(p);u=service(p) if owned(p) else e[0] if e else None
+    e=ext(p);u=service(p) if ownership(p) else e[0] if e else None
     if not u:raise Failure("未安装。")
     k=prompt("1 启动  2 停止  3 重启  4 状态  5 日志  0 返回")
     cmd={"1":"start","2":"stop","3":"restart"}
@@ -793,39 +741,55 @@ def action(p):
     elif k=="4":run(["systemctl","status","--no-pager",u],check=False,capture=False)
     elif k=="5":run(["journalctl","-u",u,"-n","80","--no-pager"],check=False,capture=False)
 def restore_menu(p):
-    if not owned(p):raise Failure("只恢复已由本脚本管理的节点，先安装同协议后再恢复。")
+    installed=owned(p)
+    if not installed and (old_owned(p) or ext(p) or any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p)))):
+        raise Failure("发现外部或残留安装，不覆盖。")
     root=BACKUP/p
-    choices=sorted((d for d in root.iterdir() if d.is_dir()),reverse=True) if root.is_dir() else []
-    if not choices:raise Failure("没有备份。")
+    def compatible(d):
+        try:return d.is_dir() and json.loads((d/"config/meta.json").read_text()).get("backend")=="sing-box"
+        except (OSError,ValueError):return False
+    choices=sorted((d for d in root.iterdir() if compatible(d)),reverse=True) if root.is_dir() else []
+    if not choices:raise Failure("没有 sing-box 版备份。")
     for i,d in enumerate(choices,1):print(i,d.name)
     k=int(prompt("编号（0 返回）","0"))
     if not 1<=k<=len(choices):return
-    data=json.loads((choices[k-1]/"config/meta.json").read_text())
-    free_port(data["port"],exclude=configured_port(p))
-    if not confirm("恢复所选备份并替换对应协议的配置及二进制？"):return
-    undo=save_snapshot(p);was=is_active(service(p))
-    try:restore_snapshot(p,choices[k-1],was)
-    except Exception:restore_snapshot(p,undo,was);raise
+    d=choices[k-1];data=json.loads((d/"config/meta.json").read_text())
+    free_port(data["port"],exclude=configured_port(p),ignore_hop=(p=="hy2"))
+    if p=="hy2" and data.get("hop"):
+        lo,hi=data["hop"];used=listening()
+        if lo>hi or hi-lo>1000 or lo<=data["port"]<=hi:raise Failure("备份跳跃范围无效。")
+        for n in range(lo,hi+1):free_port(n,ignore_hop=True,used_ports=used)
+    if not confirm("恢复所选备份并仅替换当前协议？"):return
+    undo=save_snapshot(p) if installed else None;was=is_active(service(p)) if installed else True
+    try:
+        restore_snapshot(p,d,was)
+        if not installed:run(["systemctl","enable",service(p)])
+    except Exception:
+        if undo:restore_snapshot(p,undo,was)
+        else:
+            run(["systemctl","disable","--now",service(p)],check=False)
+            unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"],check=False)
+            shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
+        raise
 
 def menu_protocol(p):
     while True:
         print("\n=== "+PROTO[p]+" ===")
-        print("1 安装  2 节点配置  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  0 返回")
+        print("1 安装  2 节点配置  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  0 返回")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
             elif k=="2":show(p)
             elif k=="3":
-                if p=="snell" and not owned(p) and ext(p):legacy_snell_modify()
-                else:modify(p)
+                modify(p)
             elif k=="4":
-                if p=="snell" and not owned(p) and ext(p):legacy_snell_update()
-                else:update(p)
+                update(p)
             elif k=="5":action(p)
             elif k=="6":print("备份："+str(legacy_snell_backup() if p=="snell" and not owned(p) and ext(p) else save_snapshot(p)))
             elif k=="7":restore_menu(p)
             elif k=="8":uninstall(p)
             elif k=="9" and p=="hy2":set_hopping()
+            elif k=="10":migrate(p)
             elif k=="0":return
         except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("未完成："+str(e))
 def main():
@@ -841,7 +805,7 @@ def main():
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V4/V5/V6\n2 Hysteria2\n3 VLESS REALITY\n4 安装本地快捷命令 shv-proxy\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 安装本地快捷命令 shv-proxy\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
@@ -851,3 +815,4 @@ if __name__=="__main__":
     try:main()
     except (Failure,ValueError,OSError) as e:print("未完成："+str(e),file=sys.stderr);sys.exit(1)
     except (KeyboardInterrupt,EOFError):print("\n已退出。");sys.exit(130)
+

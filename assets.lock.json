@@ -1,190 +1,50 @@
 {
-  "mirror_tag": "cores-2026-12-28",
+  "mirror_tag": "sing-box-1.14.11",
+  "core_version": "1.14.11",
+  "revision": "dd41fd809165ededc39f55d8017713cc7a223b30",
   "assets": [
     {
-      "protocol": "hy2",
-      "arch": "386",
-      "version": "2.14.1",
-      "name": "hysteria-linux-386",
-      "sha256": "1e3a843c2ce629f884a7d4ba4f734afcf8f92be3822b9f055de14071ebc6c1c4",
-      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-386",
-      "mirror": true
-    },
-    {
-      "protocol": "hy2",
+      "protocol": "sing-box",
+      "version": "1.14.11",
       "arch": "amd64",
-      "version": "2.14.1",
-      "name": "hysteria-linux-amd64",
-      "sha256": "365d2ad2c8c3c5318930ed85f9ed2c204154af4159da327d44253f66fc200115",
-      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-amd64",
+      "name": "sing-box-1.14.11-linux-amd64.tar.gz",
+      "sha256": "4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz",
       "mirror": true
     },
     {
-      "protocol": "hy2",
+      "protocol": "sing-box",
+      "version": "1.14.11",
       "arch": "arm64",
-      "version": "2.14.1",
-      "name": "hysteria-linux-arm64",
-      "sha256": "01dc94b66fbe0b59e8ccfcc9884bf86436f705aa85d5ad91b41e4392edc2ac18",
-      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-arm64",
+      "name": "sing-box-1.14.11-linux-arm64.tar.gz",
+      "sha256": "ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz",
       "mirror": true
     },
     {
-      "protocol": "hy2",
+      "protocol": "sing-box",
+      "version": "1.14.11",
+      "arch": "386",
+      "name": "sing-box-1.14.11-linux-386.tar.gz",
+      "sha256": "fd8cd6b78cfd2b6cfd6a126da609adda03a7ced5de812e98b026abdaf4f04a8b",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-386.tar.gz",
+      "mirror": true
+    },
+    {
+      "protocol": "sing-box",
+      "version": "1.14.11",
       "arch": "armv7",
-      "version": "2.14.1",
-      "name": "hysteria-linux-arm",
-      "sha256": "9bf65ae191a76abac803020cf6921c0e8d1d9207831dbd2fc326c432c78ab0c8",
-      "url": "https://github.com/HyNetworks/hysteria/releases/download/app/v2.14.1/hysteria-linux-arm",
+      "name": "sing-box-1.14.11-linux-armv7.tar.gz",
+      "sha256": "a5ab2c914082f3f3c20fbb3608ffcc7fc13ca134889a0925dd46e0b64216e137",
+      "url": "https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-armv7.tar.gz",
       "mirror": true
-    },
-    {
-      "protocol": "reality",
-      "arch": "386",
-      "version": "26.12.22",
-      "name": "Xray-linux-32.zip",
-      "sha256": "7278989980b02dabd7935bfa43de8a970b5f3cd5695df80b69dbf20953bdb774",
-      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-32.zip",
-      "mirror": true
-    },
-    {
-      "protocol": "reality",
-      "arch": "amd64",
-      "version": "26.12.22",
-      "name": "Xray-linux-64.zip",
-      "sha256": "70d9c5eaee8950b117c1a00ee118ae1e65d3bfd4217c7447a4b37b0cb9d7d34e",
-      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-64.zip",
-      "mirror": true
-    },
-    {
-      "protocol": "reality",
-      "arch": "arm64",
-      "version": "26.12.22",
-      "name": "Xray-linux-arm64-v8a.zip",
-      "sha256": "8285bb6947cd549abdee391ec022860bdf1230a410b4fc57bd2ecbedbe9c4bd6",
-      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-arm64-v8a.zip",
-      "mirror": true
-    },
-    {
-      "protocol": "reality",
-      "arch": "armv7",
-      "version": "26.12.22",
-      "name": "Xray-linux-arm32-v7a.zip",
-      "sha256": "e3cc6a228c80c19083cb5a4499d84c060bfa27f8273af22ef88a74ca0aa3cfe6",
-      "url": "https://github.com/XTLS/Xray-core/releases/download/v26.12.22/Xray-linux-arm32-v7a.zip",
-      "mirror": true
-    },
-    {
-      "protocol": "snell",
-      "arch": "386",
-      "version": "4.1.1",
-      "name": "snell-server-v4.1.1-linux-i386.zip",
-      "sha256": "09579fceebf69ff291453b8e252a9f74c7ca82246ec8572a6e2376008df25ae1",
-      "url": "https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-i386.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "amd64",
-      "version": "4.1.1",
-      "name": "snell-server-v4.1.1-linux-amd64.zip",
-      "sha256": "cc2271b79c7506888b34e651e8741b3aa7fc7d5f60aa65ef8bb096f3313a193b",
-      "url": "https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-amd64.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "arm64",
-      "version": "4.1.1",
-      "name": "snell-server-v4.1.1-linux-aarch64.zip",
-      "sha256": "38d4cdc03dcdb3608af8594df83e1795265167fafc5d802f815148908902d758",
-      "url": "https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-aarch64.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "armv7",
-      "version": "4.1.1",
-      "name": "snell-server-v4.1.1-linux-armv7l.zip",
-      "sha256": "d00b98ed803be4039f0f0630b810932cd3d3d87ee3e6ed224106fdc63347d8e6",
-      "url": "https://dl.nssurge.com/snell/snell-server-v4.1.1-linux-armv7l.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "386",
-      "version": "5.0.1",
-      "name": "snell-server-v5.0.1-linux-i386.zip",
-      "sha256": "6a3e30928315427d6f747f26408d0f74eb88f460344d0e1fcb3f7c32c708a09d",
-      "url": "https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-i386.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "amd64",
-      "version": "5.0.1",
-      "name": "snell-server-v5.0.1-linux-amd64.zip",
-      "sha256": "9bea1c2b9e35b73b31634856c04d18c393072b9e5dcde6a32781d8b8f908c539",
-      "url": "https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-amd64.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "arm64",
-      "version": "5.0.1",
-      "name": "snell-server-v5.0.1-linux-aarch64.zip",
-      "sha256": "2f178bf5ac468ce1a130454efa40a0603fbbe4e47ecc4880a989f4abc7f824cf",
-      "url": "https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-aarch64.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "armv7",
-      "version": "5.0.1",
-      "name": "snell-server-v5.0.1-linux-armv7l.zip",
-      "sha256": "14489f3e857569c8835dd3598b7ea6bca5371d4290ac7cf0f6c8dfb3381c1fb2",
-      "url": "https://dl.nssurge.com/snell/snell-server-v5.0.1-linux-armv7l.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "386",
-      "version": "6.0.0",
-      "name": "snell-server-v6.0.0-linux-i386.zip",
-      "sha256": "67060ef79ac4ef0bb64c520302396620b3a06f8f6d5ceb450be283e4fa749335",
-      "url": "https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-i386.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "amd64",
-      "version": "6.0.0",
-      "name": "snell-server-v6.0.0-linux-amd64.zip",
-      "sha256": "8a9c4463ca87cfa5eaa37c6af0d37ab93ea275aa12391985bb2a375ca3abd7f2",
-      "url": "https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-amd64.zip",
-      "mirror": false
-    },
-    {
-      "protocol": "snell",
-      "arch": "arm64",
-      "version": "6.0.0",
-      "name": "snell-server-v6.0.0-linux-aarch64.zip",
-      "sha256": "a0b2915cbc77dc3baf8fa069e741c20808d8a10c3a8a93e709a0a580645c3bd7",
-      "url": "https://dl.nssurge.com/snell/snell-server-v6.0.0-linux-aarch64.zip",
-      "mirror": false
     }
   ],
   "sources": [
     {
-      "name": "Xray-core-source-cb0b20e.tar.gz",
-      "url": "https://codeload.github.com/XTLS/Xray-core/tar.gz/cb0b20ee851d7fd68a903756b0c6ae3cd6486349",
-      "sha256": "a55f21461fa9846cdd365be2664b1a575d72c1b0c9d5c0c386e799bda6cf99cd",
-      "license": "MPL-2.0"
-    },
-    {
-      "name": "Hysteria-source-9e09913.tar.gz",
-      "url": "https://codeload.github.com/HyNetworks/hysteria/tar.gz/9e099131c474a699d2c310bab676d0d717c497f0",
-      "sha256": "4c955a88d9d6b536a8c88d879b7a3c109da93ca5af1f59ff866e4d118a797f1a",
-      "license": "MIT"
+      "name": "sing-box-source-dd41fd8.tar.gz",
+      "sha256": "1d28fdc10a4145876fb20f10f95b9294aaaa76ba17bec76d419731286f4f8f64",
+      "url": "https://github.com/SagerNet/sing-box/archive/dd41fd809165ededc39f55d8017713cc7a223b30.tar.gz"
     }
   ]
 }

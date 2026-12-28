@@ -1,15 +1,17 @@
-name: Mirror pinned HY2 and Xray cores
+name: Validate and mirror pinned sing-box
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, singbox-v2-validation]
     paths:
+      - proxy.py
       - assets.lock.json
+      - tests/**
       - .github/workflows/mirror-cores.yml
 permissions:
   contents: write
 concurrency:
-  group: mirror-cores
+  group: mirror-sing-box
   cancel-in-progress: false
 jobs:
   mirror:
@@ -18,19 +20,22 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Verify and mirror immutable open-source binaries and source archives
+      - name: Fetch exact manager revision and verify pinned assets
         shell: bash
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
           trap 'rm -rf "$work"' EXIT
           cd "$work"
-          curl -fLsS --retry 3 "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${GITHUB_SHA}/assets.lock.json" -o assets.lock.json
+          mkdir -p tests
+          for f in assets.lock.json proxy.py tests/test_proxy.py tests/integration.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/${GITHUB_REPOSITORY}/contents/$f?ref=${GITHUB_SHA}" > "$f"
+          done
           python3 - <<'PY'
           import json, hashlib, subprocess
           from pathlib import Path
-          d = json.loads(Path("assets.lock.json").read_text())
-          items=[a for a in d["assets"] if a["mirror"]] + d["sources"]
+          d=json.loads(Path("assets.lock.json").read_text())
+          items=d["assets"]+d["sources"]
           Path("tag").write_text(d["mirror_tag"])
           Path("names").write_text("\n".join(a["name"] for a in items)+"\n")
           for a in items:
@@ -42,12 +47,18 @@ jobs:
               if h.hexdigest()!=a["sha256"]:raise SystemExit("Checksum mismatch: "+name)
               print("Verified "+name)
           PY
+          env -u GH_TOKEN python3 -m unittest discover -s tests -v
+          core_archive="$(python3 -c 'import json;print(next(a["name"] for a in json.load(open("assets.lock.json"))["assets"] if a["arch"]=="amd64"))')"
+          tar -xzf "$core_archive"
+          binary="$(find . -name sing-box -type f -print -quit)"
+          test -n "$binary"
+          "$binary" version
+          env -u GH_TOKEN python3 tests/integration.py "$binary"
           tag="$(cat tag)"
           mapfile -t names < names
-          # Release is a fixed mirror; never overwrite a previously published binary silently.
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Pinned core assets: ${tag}" --notes "Unmodified official Hysteria (MIT) and Xray (MPL-2.0) binaries, corresponding source archives and asset hashes. Snell binaries are not redistributed." \
+              --title "Pinned sing-box core 1.14.11" --notes "Unmodified official sing-box binaries (GPL-3.0-or-later), exact upstream source archive, build recipes, and SHA-256 manifest. Only sing-box is used by the v2 manager. Snell v5 QUIC proxy mode is not supported." \
               assets.lock.json "${names[@]}"
           else
             mkdir existing

@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from contextlib import ExitStack
+from types import SimpleNamespace
 spec=importlib.util.spec_from_file_location("manager",Path(__file__).resolve().parents[1]/"proxy.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
@@ -11,34 +13,43 @@ class Regression(unittest.TestCase):
     def test_lock_matches(self):
         d=json.loads((Path(__file__).resolve().parents[1]/"assets.lock.json").read_text())
         self.assertEqual(d,m.LOCK)
-        self.assertEqual(19,len(d["assets"]))
+        self.assertEqual(4,len(d["assets"]))
         for a in d["assets"]:
             self.assertRegex(a["sha256"],r"^[0-9a-f]{64}$")
-            self.assertEqual(a["mirror"],a["protocol"]!="snell")
+            self.assertTrue(a["mirror"])
+            self.assertEqual(a["protocol"],"sing-box")
     def test_arch(self):
-        self.assertEqual("6.0.0",m.asset("snell","6.0.0","amd64")["version"])
-        with self.assertRaises(m.Failure):m.asset("snell","6.0.0","armv7")
+        self.assertEqual(m.CORE_VERSION,m.asset(arch="amd64")["version"])
+        with self.assertRaises(m.Failure):m.asset(arch="unsupported")
     def test_config_separation(self):
         self.assertEqual(3,len({m.conf(p) for p in m.PROTO}))
         self.assertEqual(3,len({m.service(p) for p in m.PROTO}))
         self.assertEqual(3,len({m.binary(p) for p in m.PROTO}))
-        self.assertNotIn("iptables",m.service_text("hy2"))
-        self.assertNotIn("xray",m.service_text("snell"))
-        self.assertNotIn("hysteria",m.service_text("reality"))
+        for p in m.PROTO:
+            unit=m.service_text(p)
+            self.assertIn(str(m.binary(p))+" run -c "+str(m.conf(p)),unit)
+            for other in set(m.PROTO)-{p}:
+                self.assertNotIn(str(m.binary(other)),unit)
+                self.assertNotIn(str(m.conf(other)),unit)
+                self.assertNotIn(m.service(other),unit)
+        self.assertIn("hop-helper.py",m.service_text("hy2"))
+        self.assertNotIn("hop-helper.py",m.service_text("snell"))
     def test_port(self):
         for x in [0,65536,"x","22.5"]:
             with self.assertRaises(m.Failure):m.validate_port(x)
         self.assertEqual(443,m.validate_port("443"))
-        with patch.object(m,"listening",return_value={("udp",12345)}),patch.object(m,"ext",return_value=None),patch.object(m,"owned",return_value=False):
+        with patch.object(m,"listening",return_value={("udp",12345)}),patch.object(m,"ext",return_value=None),patch.object(m,"ownership",return_value=False):
             with self.assertRaises(m.Failure):m.free_port(12345)
             m.free_port(12346)
     def test_port_stopped(self):
-        with patch.object(m,"listening",return_value=set()),patch.object(m,"ext",return_value=None),patch.object(m,"owned",return_value=False),patch.object(m,"configured_port",side_effect=lambda p:12345 if p=="snell" else None):
+        with patch.object(m,"listening",return_value=set()),patch.object(m,"ext",return_value=None),patch.object(m,"ownership",return_value=False),patch.object(m,"configured_port",side_effect=lambda p:12345 if p=="snell" else None):
             with self.assertRaises(m.Failure):m.free_port(12345)
     def test_snell(self):
-        d=dict(port=12345,password="abcdefghijklmnopqrstuvwxyz",version="6.0.0",mode="unshaped")
-        self.assertIn("mode = unshaped",m.snell_config(d))
-        d["version"]="5.0.1"; self.assertNotIn("mode",m.snell_config(d))
+        d=dict(port=12345,password="abcdefghijklmnopqrstuvwxyz",version="6",mode="unshaped")
+        c=m.snell_config(d)["inbounds"][0]
+        self.assertEqual("unshaped",c["mode"])
+        d["version"]="5";c=m.snell_config(d)["inbounds"][0]
+        self.assertNotIn("mode",c);self.assertEqual(5,c["version"])
     def test_endpoint(self):
         self.assertEqual("[::1]:443",m.endpoint("::1",443));self.assertEqual("127.0.0.1:443",m.endpoint("127.0.0.1",443))
         self.assertEqual("www.debian.org",m.host("www.debian.org"))
@@ -49,7 +60,7 @@ class Regression(unittest.TestCase):
         self.assertNotIn("flush",x)
     def test_asset_hash_fail_closed(self):
         with tempfile.TemporaryDirectory() as tmp:
-            cache=Path(tmp); a=m.asset("hy2","2.14.1","amd64")
+            cache=Path(tmp); a=m.asset(arch="amd64")
             (cache/a["name"]).write_bytes(b"wrong")
             with patch.object(m,"CACHE",cache),patch.object(m,"ASSET_DIR",None):
                 with self.assertRaises(m.Failure):m.obtain(a)
@@ -59,11 +70,55 @@ class Regression(unittest.TestCase):
             self.assertEqual(0o600, f.stat().st_mode & 0o777)
             self.assertEqual("private",f.read_text())
     def test_external_install_never_touches_config(self):
-        with patch.object(m,"owned",return_value=False),patch.object(m,"ext",return_value=("snell.service",Path("/etc/snell/snell-server.conf"),Path("/usr/local/bin/snell-server"))),patch.object(m,"stage_binary") as install:
+        with patch.object(m,"owned",return_value=False),patch.object(m,"old_owned",return_value=False),patch.object(m,"ext",return_value=("snell.service",Path("/etc/snell/snell-server.conf"),Path("/usr/local/bin/snell-server"))),patch.object(m,"stage_binary") as install:
             with self.assertRaises(m.Failure):m.new_install("snell")
             install.assert_not_called()
-    def test_xray_config(self):
+    def test_reality_config(self):
         d=m.reality_config({"port":12345,"uuid":"a","shortid":"12","target":"www.debian.org","target_port":443,"sni":"www.debian.org","private":"b"})
-        self.assertEqual("xtls-rprx-vision",d["inbounds"][0]["settings"]["clients"][0]["flow"])
-        self.assertEqual("www.debian.org:443",d["inbounds"][0]["streamSettings"]["realitySettings"]["target"])
+        c=d["inbounds"][0]
+        self.assertEqual("xtls-rprx-vision",c["users"][0]["flow"])
+        self.assertEqual("www.debian.org",c["tls"]["reality"]["handshake"]["server"])
+    def test_hy2_config(self):
+        c=m.hy2_config({"port":12345,"password":"test","obfs":"obfs"},Path("/tmp/cert"))["inbounds"][0]
+        self.assertEqual("hysteria2",c["type"]);self.assertEqual("test",c["users"][0]["password"])
+        self.assertEqual("obfs",c["obfs"]["password"])
+        self.assertEqual("/tmp/cert/cert.pem",c["tls"]["certificate_path"])
+    def test_old_metadata(self):
+        d={"version":"6.0.0","password":"abcdefghijklmnop","mode":"default","port":12345,"server":"127.0.0.1"}
+        c=m.normalize_old("snell",d)
+        self.assertEqual("6",c["version"]);self.assertEqual(d["port"],c["port"]);self.assertEqual(d["password"],c["password"])
+        self.assertEqual("sing-box",c["backend"]);self.assertNotIn("backend",d)
+    def test_lifecycle_isolation(self):
+        # Exercise manager mutation paths without host systemd or firewall.
+        with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
+            dest=Path(t)
+            for key in ("ROOT","BIN","UNIT","BACKUP","CACHE","SHORTCUT"):
+                stack.enter_context(patch.object(m,key,dest/key))
+            for key, val in {"ext":None,"listening":set(),"confirm":True,"is_active":True,"show":None,"verify_config":None,"install_shortcut":None,"start_check":None,"apply_hop":None,"need":None}.items():
+                stack.enter_context(patch.object(m,key,return_value=val))
+            run=stack.enter_context(patch.object(m,"run",return_value=SimpleNamespace(returncode=0,stdout="")))
+            def fake_stage(p,v,d):m.write(d,b"same-core",0o755)
+            stack.enter_context(patch.object(m,"stage_binary",side_effect=fake_stage))
+            def collect(p,b,v):
+                return dict(version=v,core_version=m.CORE_VERSION,backend="sing-box",server="127.0.0.1",port=20001+list(m.PROTO).index(p),password="abcdefghijklmnop",mode="default",sni="localhost",uuid="123e4567-e89b-12d3-a456-426614174000",target="localhost",target_port=443,private="test",public="test",shortid="12")
+            stack.enter_context(patch.object(m,"collect",side_effect=collect))
+            stack.enter_context(patch.object(m,"version_select",side_effect=lambda p:{"snell":"6","hy2":"2","reality":"vision"}[p]))
+            stack.enter_context(patch.object(m,"make_cert",side_effect=lambda d,s:(m.write(d/"cert.pem","cert"),m.write(d/"key.pem","key"))))
+            def state(p):return {str(f):f.read_bytes() for f in [*m.cfgdir(p).rglob("*"),*m.bindir(p).rglob("*"),m.unitpath(p)] if f.is_file()}
+            for p in m.PROTO:
+                before={q:state(q) for q in m.PROTO if q!=p};m.new_install(p)
+                self.assertEqual(before,{q:state(q) for q in before})
+            for p in m.PROTO:
+                other={q:state(q) for q in m.PROTO if q!=p}
+                run.reset_mock()
+                with patch.object(m,"prompt",side_effect=["1","30001"]):m.modify(p)
+                self.assertEqual(other,{q:state(q) for q in other})
+                m.update(p);self.assertEqual(other,{q:state(q) for q in other})
+                m.uninstall(p);self.assertFalse(m.cfgdir(p).exists());self.assertFalse(m.bindir(p).exists())
+                self.assertEqual(other,{q:state(q) for q in other})
+                for c in run.call_args_list:
+                    args=c.args[0]
+                    for q in other:self.assertNotIn(m.service(q),args)
+                m.new_install(p)
+                self.assertEqual(other,{q:state(q) for q in other})
 if __name__=="__main__":unittest.main()

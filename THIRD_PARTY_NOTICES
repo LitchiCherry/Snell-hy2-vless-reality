@@ -1,26 +1,26 @@
-The SHV manager is independently implemented using the documented interfaces of
-the following software. It does not embed the original three installation
-scripts or run them dynamically:
-- https://github.com/yaog6700-bit/snell-v6 (no redistribution license identified)
-- https://github.com/seagullz4/hysteria2 (GPL-2.0)
-- https://github.com/mack-a/v2ray-agent (AGPL-3.0)
+SHV Proxy v2 is an independent management script using sing-box's documented
+server configuration and CLI. It does not incorporate or dynamically execute
+the original Snell, Hysteria2, or v2ray-agent installers.
 
-Core assets are unmodified official binaries. See assets.lock.json for exact
-versions, upstream origins and SHA-256 checksums. The mirror release provides
-the corresponding source archives, including upstream license texts:
-- Hysteria (MIT), source commit 9e099131c474a699d2c310bab676d0d717c497f0
-  https://github.com/HyNetworks/hysteria/tree/9e099131c474a699d2c310bab676d0d717c497f0
-- Xray-core (MPL-2.0), source commit cb0b20ee851d7fd68a903756b0c6ae3cd6486349
-  https://github.com/XTLS/Xray-core/tree/cb0b20ee851d7fd68a903756b0c6ae3cd6486349
-  The original ZIP includes upstream LICENSE and README. The manager extracts
-  only the xray executable, not the bundled optional geodata, and uses no
-  geosite/geoip rules.
+The only newly installed core is unmodified official sing-box 1.14.11:
+  https://github.com/SagerNet/sing-box
+  Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+  GNU General Public License, version 3 or (at your option) later.
+  Exact source revision: dd41fd809165ededc39f55d8017713cc7a223b30
+  https://github.com/SagerNet/sing-box/tree/dd41fd809165ededc39f55d8017713cc7a223b30
 
-Snell remains proprietary. No public redistribution permission was found.
-The script fetches only fixed official ZIP URLs, verifies a locally recorded
-SHA-256, and caches them on the deployment host. A copy previously downloaded
-by the user may be supplied using SHV_ASSET_DIR. Do not upload proprietary
-binaries to the public repository without verified permission.
+The fixed GitHub Release sing-box-1.14.11 supplies unmodified Linux archives,
+original license notices, the exact corresponding upstream source archive
+(including upstream build recipes, go.mod/go.sum and dependency references),
+and our SHA-256 manifest. Upstream source and dependencies are also accessible
+via the pinned upstream tree and its build scripts. No separate proprietary
+Snell, Hysteria or Xray core is downloaded or installed by v2.
+The previous v1 mirror remains historical and is not referenced by v2.
+
+Each protocol has its own service, configuration and independently maintained
+copy of the same sing-box binary; the verified archive is shared in the
+download cache. Snell v5 wire mode is compatible with v4 but sing-box does
+not implement the v5 QUIC proxy mode. V6 supports encrypted default/unshaped.
 
 System Python, OpenSSL, iproute2 and optional nftables are installed via the
-operating system's trusted package manager rather than redistributed here.
+operating system's package manager.
