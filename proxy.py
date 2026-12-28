@@ -520,9 +520,9 @@ def legacy_snell_meta():
     cp=configparser.ConfigParser(interpolation=None);cp.read(c); s=cp["snell-server"]
     r=run([b,"--version"],check=False)
     v=(r.stdout or "")+(r.stderr or "")
-    if not re.search(r"\b[456]\.\d+\.\d+",v):
+    if not re.search(r"(?<!\d)[456]\.\d+\.\d+",v):
         r=run([b,"-v"],check=False);v+=r.stdout+(r.stderr or "")
-    ver=re.search(r"\b[456]\.\d+\.\d+",v)
+    ver=re.search(r"(?<!\d)[456]\.\d+\.\d+",v)
     port=int(s["listen"].rsplit(":",1)[-1]);return {"port":port,"version":ver.group() if ver else "未知","password":s["psk"],"mode":s.get("mode","default")}
 def legacy_snell_layout():
     u,c,b=LEGACY["snell"]; m=legacy_snell_meta()

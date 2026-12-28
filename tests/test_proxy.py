@@ -88,6 +88,15 @@ class Regression(unittest.TestCase):
         c=m.normalize_old("snell",d)
         self.assertEqual("6",c["version"]);self.assertEqual(d["port"],c["port"]);self.assertEqual(d["password"],c["password"])
         self.assertEqual("sing-box",c["backend"]);self.assertNotIn("backend",d)
+    def test_legacy_version_prefixed_with_v(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);c=d/"snell-server.conf";b=d/"snell-server"
+            c.write_text("[snell-server]\nlisten = 0.0.0.0:12345\npsk = abcdefghijklmnop\nipv6 = false\n")
+            b.touch()
+            with patch.dict(m.LEGACY,{"snell":("snell.service",c,b)}),patch.object(m,"run",return_value=SimpleNamespace(stdout="Snell Server v6.0.0",stderr="")):
+                info=m.legacy_snell_meta()
+                self.assertEqual("6.0.0",info["version"])
+                self.assertEqual("6",m.normalize_old("snell",info)["version"])
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
