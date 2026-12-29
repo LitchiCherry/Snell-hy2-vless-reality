@@ -54,12 +54,17 @@ class Regression(unittest.TestCase):
         self.assertEqual(3,len({m.binary(p) for p in m.PROTO}))
         for p in m.PROTO:
             unit=m.service_text(p)
-            self.assertIn(str(m.binary(p))+" run -c "+str(m.conf(p)),unit)
+            self.assertIn(str(m.binary(p))+" run -c %d/config.json",unit)
+            self.assertIn("LoadCredential=config.json:"+str(m.conf(p)),unit)
+            self.assertIn("DynamicUser=yes",unit)
+            self.assertIn("User=rkit-"+p,unit)
+            self.assertNotIn("User=root",unit)
+            self.assertIn("--network-down "+p,unit)
             for other in set(m.PROTO)-{p}:
                 self.assertNotIn(str(m.binary(other)),unit)
                 self.assertNotIn(str(m.conf(other)),unit)
                 self.assertNotIn(m.service(other),unit)
-        self.assertIn("hop-helper.py",m.service_text("hy2"))
+        self.assertIn("service-helper.py",m.service_text("hy2"))
         self.assertNotIn("hop-helper.py",m.service_text("snell"))
     def test_port(self):
         for x in [0,65536,"x","22.5"]:
@@ -115,14 +120,16 @@ class Regression(unittest.TestCase):
         c=m.normalize_old("snell",d)
         self.assertEqual("6",c["version"]);self.assertEqual(d["port"],c["port"]);self.assertEqual(d["password"],c["password"])
         self.assertEqual("sing-box",c["backend"]);self.assertNotIn("backend",d)
-    def test_legacy_version_prefixed_with_v(self):
+    def test_legacy_version_without_execution(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t);c=d/"snell-server.conf";b=d/"snell-server"
             c.write_text("[snell-server]\nlisten = 0.0.0.0:12345\npsk = abcdefghijklmnop\nipv6 = false\n")
             b.touch()
-            with patch.dict(m.LEGACY,{"snell":("snell.service",c,b)}),patch.object(m,"run",return_value=SimpleNamespace(stdout="Snell Server v6.0.0",stderr="")):
+            with patch.dict(m.LEGACY,{"snell":("snell.service",c,b)}),patch.object(m,"run") as run,patch.object(m,"prompt",return_value="6"),patch.object(m,"trusted_path") as check:
                 info=m.legacy_snell_meta()
-                self.assertEqual("6.0.0",info["version"])
+                run.assert_not_called()
+                self.assertEqual(check.call_count,2)
+                self.assertEqual("6",info["version"])
                 self.assertEqual("6",m.normalize_old("snell",info)["version"])
     def test_client_exports(self):
         base={"server":"2001:db8::1","port":12345,"password":"test,password123","version":"5","mode":"unshaped"}
@@ -151,9 +158,9 @@ class Regression(unittest.TestCase):
         with self.assertRaises(m.Failure):m.loon_quote('unsupported"quote')
     def test_export_menu_select(self):
         rec={"version":"5","port":12345,"password":"abcdefghijklmnop","server":"127.0.0.1"}
-        with patch.object(m,"prompt",side_effect=["1","2"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+        with patch.object(m,"prompt",side_effect=["1","2","y"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
             m.export_menu();out.assert_called_once_with([("snell",rec)],"loon")
-        with patch.object(m,"prompt",return_value="1"),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+        with patch.object(m,"prompt",side_effect=["1","y"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
             m.export_menu("snell");out.assert_called_once_with([("snell",rec)],"mihomo")
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
@@ -167,7 +174,7 @@ class Regression(unittest.TestCase):
             def fake_stage(p,v,d):m.write(d,b"same-core",0o755)
             stack.enter_context(patch.object(m,"stage_binary",side_effect=fake_stage))
             def collect(p,b,v):
-                return dict(version=v,core_version=m.CORE_VERSION,backend="sing-box",server="127.0.0.1",port=20001+list(m.PROTO).index(p),password="abcdefghijklmnop",mode="default",sni="localhost",uuid="123e4567-e89b-12d3-a456-426614174000",target="localhost",target_port=443,private="test",public="test",shortid="12")
+                return dict(clients=[],version=v,core_version=m.CORE_VERSION,backend="sing-box",server="127.0.0.1",port=20001+list(m.PROTO).index(p),password="abcdefghijklmnop",mode="default",sni="localhost",uuid="123e4567-e89b-12d3-a456-426614174000",target="localhost",target_port=443,private="test",public="test",shortid="12")
             stack.enter_context(patch.object(m,"collect",side_effect=collect))
             stack.enter_context(patch.object(m,"version_select",side_effect=lambda p:{"snell":"6","hy2":"2","reality":"vision"}[p]))
             stack.enter_context(patch.object(m,"make_cert",side_effect=lambda d,s:(m.write(d/"cert.pem","cert"),m.write(d/"key.pem","key"))))
@@ -188,6 +195,47 @@ class Regression(unittest.TestCase):
                     for q in other:self.assertNotIn(m.service(q),args)
                 m.new_install(p)
                 self.assertEqual(other,{q:state(q) for q in other})
+    def test_integrity_and_restore(self):
+        with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
+            for key in ("ROOT","BIN","UNIT","BACKUP"):
+                stack.enter_context(patch.object(m,key,Path(t)/key))
+            stack.enter_context(patch.object(m,"trusted_path"))
+            stack.enter_context(patch.object(m,"run"))
+            stack.enter_context(patch.object(m,"verify_config"))
+            stack.enter_context(patch.object(m,"start_check"))
+            stack.enter_context(patch.object(m,"stage_binary",side_effect=lambda p,v,f:m.write(f,"verified")))
+            p="snell"
+            m.write(m.meta(p),m.jd(dict(backend="sing-box",version="6",port=10001,password="example-password",clients=[])))
+            m.write(m.unitpath(p),"old")
+            m.write(m.binary(p),"old")
+            d=m.save_snapshot(p)
+            m.write(d/"service","untrusted")
+            m.write(d/"core","untrusted")
+            m.restore_snapshot(p,d)
+            self.assertEqual(m.binary(p).read_text(),"verified")
+            self.assertEqual(m.unitpath(p).read_text(),m.service_text(p))
+            m.write(d/"config/meta.json","{}")
+            with self.assertRaises(m.Failure):m.restore_snapshot(p,d)
+
+    def test_refuse_symlink(self):
+        with tempfile.TemporaryDirectory() as t:
+            f=Path(t)/"link"
+            f.symlink_to(__file__)
+            with self.assertRaises(m.Failure):m.trusted_path(f)
+
+    def test_private_route(self):
+        c=m.sb_config({},dict(clients=["192.0.2.1/32"]))
+        rules=c["route"]["rules"]
+        self.assertTrue(rules[0]["invert"])
+        self.assertEqual(rules[1]["action"],"resolve")
+        self.assertIn("169.254.0.0/16",rules[-1]["ip_cidr"])
+        self.assertTrue(rules[-2]["ip_is_private"])
+
+    def test_export_declined(self):
+        with patch.object(m,"prompt",side_effect=["1","n"]),patch.object(m,"node_metadata",return_value={"password":"secret"}),patch.object(m,"export_nodes") as out:
+            m.export_menu("snell")
+            out.assert_not_called()
+
 class BBRTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()

@@ -103,13 +103,26 @@ class Firewall(unittest.TestCase):
             m.firewall_rule(r)
             self.assertEqual(run.call_args.args[0][3:6],["-I","INPUT","2"])
 
-    def test_changed_port_failure_removes_stale_rule(self):
+    def test_changed_port_failure_keeps_old_rule(self):
         with patch.object(m,"firewall_targets",return_value=[["iptables"]]),patch.object(m,"firewall_rule",return_value=True) as rule:
             m.sync_firewall("snell",dict(port=2000))
-            rule.side_effect=[m.Failure("add failed"),True]
-            m.configure_firewall("snell",dict(port=3000))
-            self.assertEqual(rule.call_args.args[0]["port"],2000)
-            self.assertTrue(rule.call_args.kwargs["remove"])
+            rule.side_effect=m.Failure("add failed")
+            with self.assertRaises(m.Failure):m.sync_firewall("snell",dict(port=3000))
+            records=json.loads((m.ROOT/".firewall-snell.json").read_text())
+            self.assertEqual([r["port"] for r in records],[2000])
+
+    def test_nft_drift(self):
+        m.write(m.ROOT/".table-shv_hy2","original")
+        with patch.object(m,"run",side_effect=[result("table inet shv_hy2"),result("changed")]) as run,patch.object(m,"need"):
+            with self.assertRaises(m.Failure):m.nft_owned_table("shv_hy2")
+            self.assertEqual(run.call_count,2)
+
+    def test_invalid_source(self):
+        with self.assertRaises(ValueError):
+            m.source_table("hy2",dict(port=12345,clients=["not a network"]))
+        rules=m.source_table("hy2",dict(port=12345,clients=["192.0.2.1","2001:db8::/48"]))
+        self.assertIn("ip6 saddr",rules)
+        self.assertIn("udp dport 12345 drop",rules)
 
     def test_detection(self):
         with patch.object(m.shutil,"which",return_value=True),patch.object(m,"is_active",return_value=True),patch.object(m,"run") as run:

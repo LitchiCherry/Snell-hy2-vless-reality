@@ -80,6 +80,8 @@ def main():
               target="127.0.0.1",target_port=target.server_port,sni="localhost",private=private,public=public,shortid="1234567890abcdef",local=port())
         def start_pair(proto):
             x=mp[proto];inbound=m.snell_config(x) if proto=="snell" else m.hy2_config(x,d) if proto=="hy2" else m.reality_config(x)
+            # This isolated fixture alone permits the local HTTP echo endpoint.
+            inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo.server_port],"action":"route","outbound":"direct"})
             outbound={"server":"127.0.0.1","server_port":x["port"],"tag":"proxy"}
             if proto=="snell":
                 v=int(x["version"]);outbound.update(type="snell",version=4 if v==5 else v,psk=x["password"])

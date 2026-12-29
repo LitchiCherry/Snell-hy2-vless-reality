@@ -10,23 +10,41 @@ concurrency:
   group: rkit-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  core:
+  validate:
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64, '386', armv7]
+    timeout-minutes: 15
     steps:
-      - name: Fetch build recipe
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          run-id: 52535337822
+          github-token: ${{ github.token }}
+          pattern: core-*
+          merge-multiple: true
+          path: dist
+      - name: Fetch exact manager and tests
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir ci
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/ci/build-core.sh?ref=$GITHUB_SHA" > ci/build-core.sh
-      - run: bash ci/build-core.sh ${{ matrix.arch }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: core-${{ matrix.arch }}
-          path: dist/
-          if-no-files-found: error
+          mkdir tests
+          for f in proxy.py assets.lock.json tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" > "$f"
+          done
+      - name: Verify four archives, source and locked dependency list
+        run: |
+          jq -r '(.assets + .sources)[] | .sha256 + "  dist/" + .name' assets.lock.json | sha256sum -c -
+          for arch in amd64 arm64 386 armv7; do
+            awk '$1=="dep"{print $2,$3}' dist/$arch.modules | LC_ALL=C sort | sha256sum
+          done
+      - name: Regression and actual three-protocol traffic
+        run: |
+          python3 -m unittest discover -s tests -v
+          python3 -c 'import proxy;proxy.bbr_status()'
+          tar xzf dist/*-linux-amd64.tar.gz
+          python3 tests/integration.py "$PWD"/sing-box-*-linux-amd64/sing-box
+      - name: Non-root services and firewall lifecycle
+        run: |
+          command -v nft || (sudo apt-get update -qq && sudo apt-get install -y nftables)
+          sudo env RKIT_DISPOSABLE_RUNNER=ubuntu-24.04 python3 -I tests/systemd_smoke.py dist
