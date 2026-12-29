@@ -27,6 +27,11 @@ class Regression(unittest.TestCase):
                 m.install_shortcut()
                 copy.assert_not_called()
 
+    def test_confirmation_default_yes(self):
+        for answer, expected in (("", True), ("y", True), ("n", False)):
+            with patch.object(m,"prompt",return_value=answer):
+                self.assertEqual(m.confirm("继续？"),expected)
+
     def test_rkit_collision(self):
         with tempfile.TemporaryDirectory() as d, patch.object(m,"SHORTCUT",Path(d)/"Rkit"):
             m.SHORTCUT.write_text("other")
@@ -145,6 +150,7 @@ class Regression(unittest.TestCase):
             hy=m.mihomo_node("hy2",hy2)
             self.assertFalse(hy["skip-cert-verify"]);self.assertEqual(hy["fingerprint"],"a"*64)
             self.assertEqual(hy["ports"],"20000-20100")
+            self.assertIn("]:12345,20000-20100/",m.share_uri("hy2",hy2))
             line=m.loon_node("hy2",hy2)
             self.assertIn('server-ports="20000:20100"',line);self.assertIn("tls-cert-sha256="+"a"*64,line)
             self.assertIn('salamander-password="obfs,password"',line)
@@ -156,6 +162,20 @@ class Regression(unittest.TestCase):
         self.assertIn('public-key="'+"a"*43+'"',line);self.assertNotIn(real["private"],text+line)
         self.assertIn("transport=tcp,flow=xtls-rprx-vision",line)
         with self.assertRaises(m.Failure):m.loon_quote('unsupported"quote')
+    def test_save_hopping_and_export(self):
+        with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
+            stack.enter_context(patch.object(m,"ROOT",Path(tmp)))
+            m.write(m.meta("hy2"),m.jd({"port":12345}))
+            for name,value in {"owned":True,"require_upgrade":None,"need":None,
+                               "listening":set(),"free_port":None,"confirm":True,
+                               "save_snapshot":None,"is_active":True,"start_check":None,
+                               "run":SimpleNamespace(returncode=1)}.items():
+                stack.enter_context(patch.object(m,name,return_value=value))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["20000","20100"]))
+            export=stack.enter_context(patch.object(m,"export_menu",side_effect=lambda p:self.assertEqual(m.read_meta(p)["hop"],[20000,20100])))
+            m.set_hopping()
+            export.assert_called_once_with("hy2")
+
     def test_export_menu_select(self):
         rec={"version":"5","port":12345,"password":"abcdefghijklmnop","server":"127.0.0.1"}
         with patch.object(m,"prompt",side_effect=["1","2","y"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
@@ -258,6 +278,7 @@ class ServerAddressTests(unittest.TestCase):
         stack.enter_context(patch.object(m.shutil,"which",return_value="/usr/bin/curl"))
         self.route=stack.enter_context(patch.object(m,"route_address",return_value=None))
         self.run=stack.enter_context(patch.object(m,"run",return_value=SimpleNamespace(stdout="8.8.4.4\n")))
+        self.confirm=stack.enter_context(patch.object(m,"confirm",return_value=True))
         self.prompt=stack.enter_context(patch.object(m,"prompt",side_effect=AssertionError("unexpected prompt")))
 
     def test_ssh_server_not_client(self):
@@ -265,6 +286,13 @@ class ServerAddressTests(unittest.TestCase):
         self.assertEqual(m.server_address(),"8.8.8.8")
         self.route.assert_not_called()
         self.run.assert_not_called()
+
+    def test_decline_detected_address(self):
+        self.route.return_value="8.8.8.8"
+        self.confirm.return_value=False
+        self.prompt.side_effect=["node.example.org"]
+        self.assertEqual(m.server_address(),"node.example.org")
+        self.confirm.assert_called_once_with("公网 IP 8.8.8.8，使用此地址？")
 
     def test_no_public_ssh(self):
         m.os.environ["SSH_CONNECTION"]="9.9.9.9 51000 10.0.0.7 22"
@@ -279,10 +307,10 @@ class ServerAddressTests(unittest.TestCase):
 
     def test_hy2_v6(self):
         self.route.side_effect=[None,"2606:4700:4700::1111"]
-        with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",return_value=[]),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",return_value=False):
+        with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",return_value=[]),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",side_effect=[True,False]):
             info=m.collect("hy2",None,"2")
         self.assertEqual(info["listen"],"::")
-        self.assertEqual(info["server"],info["sni"])
+        self.assertEqual(info["sni"],"hy2.rkit.invalid")
         self.assertEqual(info["server"],"2606:4700:4700::1111")
         self.run.assert_not_called()
 

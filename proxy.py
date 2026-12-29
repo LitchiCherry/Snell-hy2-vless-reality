@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.1"
+VERSION = "2.2.2"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -168,7 +168,12 @@ def ext(p):
 def prompt(s, default=None):
     suffix = f" [{default}]" if default is not None else ""
     return input(s+suffix+": ").strip() or (str(default) if default is not None else "")
-def confirm(s): return prompt(s+" (输入 y 确认，默认取消)").lower()=="y"
+def confirm(s):
+    while True:
+        answer = prompt(s + " [Y/n]").lower()
+        if answer in ("", "y", "n"):
+            return answer != "n"
+        print("请输入 y 或 n。")
 
 def validate_port(s):
     try: n=int(s)
@@ -357,7 +362,6 @@ def detect_server_address(versions):
     for version in versions:
         address = public_ip(local, version)
         if address:
-            print(f"自动识别服务器公网地址：{address}（SSH 服务端）")
             return address
     private_routes = []
     for version in versions:
@@ -366,15 +370,12 @@ def detect_server_address(versions):
             continue
         address = public_ip(source, version)
         if address:
-            print(f"自动识别服务器公网地址：{address}（本机路由）")
             return address
         private_routes.append(version)
     if private_routes and shutil.which("curl") and os.environ.get("RKIT_NO_IP_LOOKUP") != "1":
-        print("本机路由仅提供非公网地址，通过 ipify 查询出口 IP。")
         for version in private_routes:
             address = nat_address(version)
             if address:
-                print(f"识别到公网出口：{address}。若入站映射不同，请在「修改 → 客户端连接地址」更正。")
                 return address
     return None
 
@@ -382,9 +383,9 @@ def detect_server_address(versions):
 def server_address(versions=(4, 6)):
     while True:
         detected=detect_server_address(versions)
-        if detected:
+        if detected and confirm(f"公网 IP {detected}，使用此地址？"):
             return detected
-        value=prompt("未识别到服务器公网 IP（回车重试，或输入公网 IP / 域名，0 取消）")
+        value=prompt("输入公网 IP 或域名（回车重试，0 取消）")
         if not value:
             continue
         if value=="0":
@@ -637,7 +638,7 @@ def collect(p,b,version):
             m["mode"]="unshaped" if choice=="2" else "default"
         else:m["obfs_mode"]="none"
     elif p=="hy2":
-        m["sni"]=m["server"]
+        m["sni"]="hy2.rkit.invalid"
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
         m["hop"]=None
     else:
@@ -1123,10 +1124,10 @@ def share_uri(p,m):
     h=m["server"];port=m["port"];qp=urllib.parse.urlencode
     if p=="snell":raise Failure("Snell 请使用已核实的 Mihomo 或 Loon 文本格式。")
     if p=="hy2":
-        pin=fingerprint(cfgdir(p)/"cert.pem");q={"sni":m["sni"],"insecure":"0","pinSHA256":pin}
+        pin=certificate_pin(p);q={"sni":m["sni"],"insecure":"0","pinSHA256":pin}
         if m.get("obfs"):q.update({"obfs":"salamander","obfs-password":m["obfs"]})
         dest=endpoint(h,port)
-        if m.get("hop"):dest=endpoint(h,f"{m['hop'][0]}-{m['hop'][1]}")
+        if m.get("hop"):dest=endpoint(h,f"{port},{m['hop'][0]}-{m['hop'][1]}")
         return "hysteria2://"+urllib.parse.quote(m["password"],safe="")+"@"+dest+"/?"+qp(q)+"#HY2"
     q={"type":"tcp","security":"reality","flow":"xtls-rprx-vision","encryption":"none","sni":m["sni"],
        "fp":"chrome","pbk":m["public"],"sid":m["shortid"]}
@@ -1191,6 +1192,14 @@ def export_menu(p=None):
     for q in protocols:
         x=node_metadata(q)
         if x:records.append((q,x))
+    for protocol, node in records:
+        if protocol=="hy2":
+            if node.get("hop"):
+                lo,hi=node["hop"]
+                print(f"HY2 配置已保存 UDP 跳跃范围 {lo}-{hi}，主端口 {node['port']}。")
+            else:
+                print("HY2 配置没有已保存的跳跃范围。")
+            print("HY2 的 SHA-256 指纹用于校验服务端证书。")
     if records and confirm("导出将显示明文凭据，请确认终端未被录制或共享。继续"):
         export_nodes(records,fmt)
 
@@ -1305,6 +1314,15 @@ def set_hopping():
     except Exception:
         restore_snapshot(p,b,was);raise
     network_notice(p,m)
+    if m.get("hop"):
+        lo,hi=m["hop"]
+        print(f"已保存 UDP 跳跃范围 {lo}-{hi}。")
+        if not was:
+            print("HY2 当前已停止，启动服务后才会启用跳跃规则。")
+    else:
+        print("已关闭 UDP 端口跳跃。")
+    if confirm("现在重新导出 HY2 客户端配置？"):
+        export_menu(p)
 
 def uninstall(p):
     if not owned(p):raise Failure("拒绝卸载外部服务。")
