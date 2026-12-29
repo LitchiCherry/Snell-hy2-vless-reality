@@ -1,4 +1,4 @@
-"""Real loopback proxy traffic tests with the official single sing-box binary.
+"""Real loopback proxy traffic tests with the pinned Rkit build of sing-box.
 No root, systemd, firewall edits, external hosts or Internet required.
 """
 import contextlib
@@ -71,6 +71,13 @@ def main():
         threading.Thread(target=target.serve_forever,daemon=True).start()
         echo=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
         threading.Thread(target=echo.serve_forever,daemon=True).start()
+        reached=threading.Event()
+        class DeniedHandler(Handler):
+            def do_GET(self):
+                reached.set()
+                super().do_GET()
+        denied=http.server.ThreadingHTTPServer(("127.0.0.1",0),DeniedHandler)
+        threading.Thread(target=denied.serve_forever,daemon=True).start()
         ps={};cs={};mp={}
         private,public=m.reality_key(core)
         for proto in m.PROTO:
@@ -80,6 +87,8 @@ def main():
               target="127.0.0.1",target_port=target.server_port,sni="localhost",private=private,public=public,shortid="1234567890abcdef",local=port())
         def start_pair(proto):
             x=mp[proto];inbound=m.snell_config(x) if proto=="snell" else m.hy2_config(x,d) if proto=="hy2" else m.reality_config(x)
+            # This isolated fixture alone permits the local HTTP echo endpoint.
+            inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo.server_port],"action":"route","outbound":"direct"})
             outbound={"server":"127.0.0.1","server_port":x["port"],"tag":"proxy"}
             if proto=="snell":
                 v=int(x["version"]);outbound.update(type="snell",version=4 if v==5 else v,psk=x["password"])
@@ -96,6 +105,13 @@ def main():
         try:
             for p in m.PROTO:start_pair(p)
             check(m.PROTO)
+            for proto in m.PROTO:
+                try:via_socks(mp[proto]["local"],denied.server_port)
+                except (OSError,AssertionError,EOFError,RuntimeError):pass
+                else:raise AssertionError("loopback must be blocked")
+            check(m.PROTO)
+            assert not reached.is_set()
+            print("PASS: loopback rejected outside the single test fixture exception")
             print("PASS: three independent real protocol connections (Snell v5 wire / HY2 / VLESS REALITY)")
             for p in m.PROTO:
                 other=set(m.PROTO)-{p}
@@ -116,5 +132,5 @@ def main():
             raise
         finally:
             for p in list(cs.values())+list(ps.values()):stop(p)
-            echo.shutdown();target.shutdown()
+            denied.shutdown();echo.shutdown();target.shutdown()
 if __name__=="__main__":main()

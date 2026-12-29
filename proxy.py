@@ -26,42 +26,42 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
-LOCK = {'mirror_tag': 'sing-box-1.14.11',
- 'core_version': '1.14.11',
- 'revision': 'dd41fd809165ededc39f55d8017713cc7a223b30',
+LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
+ 'core_version': '1.14.12-rkit.1',
+ 'revision': '68c269c0f816ab3740a29f8531ba544e56694506',
  'assets': [{'protocol': 'sing-box',
-             'version': '1.14.11',
+             'version': '1.14.12-rkit.1',
              'arch': 'amd64',
-             'name': 'sing-box-1.14.11-linux-amd64.tar.gz',
-             'sha256': '4ee312005becc6cdb9315508f42238d2908eac62cde895d2000aa278ec7feeec',
-             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-amd64.tar.gz',
+             'name': 'sing-box-1.14.12-rkit.1-linux-amd64.tar.gz',
+             'sha256': 'ba52d0c0e2f4e8743b17bfa189efd4def5dda4948e60e7512a9d1cdc2a0b3ea2',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-amd64.tar.gz',
              'mirror': True},
             {'protocol': 'sing-box',
-             'version': '1.14.11',
+             'version': '1.14.12-rkit.1',
              'arch': 'arm64',
-             'name': 'sing-box-1.14.11-linux-arm64.tar.gz',
-             'sha256': 'ec4d676f4f92b6f75065eb9b8e5ea9a3f4181d0624ba1517b5bebd4409bf4182',
-             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-arm64.tar.gz',
+             'name': 'sing-box-1.14.12-rkit.1-linux-arm64.tar.gz',
+             'sha256': '36cd2303427fb37a8f8b9dfb0849c1add55d22e00c3ddb6c650d31d4fa5b9f08',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-arm64.tar.gz',
              'mirror': True},
             {'protocol': 'sing-box',
-             'version': '1.14.11',
+             'version': '1.14.12-rkit.1',
              'arch': '386',
-             'name': 'sing-box-1.14.11-linux-386.tar.gz',
-             'sha256': 'fd8cd6b78cfd2b6cfd6a126da609adda03a7ced5de812e98b026abdaf4f04a8b',
-             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-386.tar.gz',
+             'name': 'sing-box-1.14.12-rkit.1-linux-386.tar.gz',
+             'sha256': 'bfb6a7b0eed02b84604f061ee4582ec7a6ecd3714792c391e2bcd50fc7b2182b',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-386.tar.gz',
              'mirror': True},
             {'protocol': 'sing-box',
-             'version': '1.14.11',
+             'version': '1.14.12-rkit.1',
              'arch': 'armv7',
-             'name': 'sing-box-1.14.11-linux-armv7.tar.gz',
-             'sha256': 'a5ab2c914082f3f3c20fbb3608ffcc7fc13ca134889a0925dd46e0b64216e137',
-             'url': 'https://github.com/SagerNet/sing-box/releases/download/v1.14.11/sing-box-1.14.11-linux-armv7.tar.gz',
+             'name': 'sing-box-1.14.12-rkit.1-linux-armv7.tar.gz',
+             'sha256': '31380c491acf841a4a4621cfd393d201fb81dd71b8e7786b47307fc5945b08c8',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-armv7.tar.gz',
              'mirror': True}],
- 'sources': [{'name': 'sing-box-source-dd41fd8.tar.gz',
-              'sha256': '1d28fdc10a4145876fb20f10f95b9294aaaa76ba17bec76d419731286f4f8f64',
-              'url': 'https://github.com/SagerNet/sing-box/archive/dd41fd809165ededc39f55d8017713cc7a223b30.tar.gz'}]}
+ 'sources': [{'name': 'sing-box-1.14.12-rkit.1-source.tar.gz',
+              'sha256': 'ffd8d51e0b2f6f1d071b7313df84d487bc169c9456cdb42b5828060fae2a0ec8',
+              'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-source.tar.gz'}]}
 CORE_VERSION = LOCK["core_version"]
 
 ROOT = Path("/etc/shv-proxy")
@@ -313,29 +313,62 @@ def test_target(h,p):
     except (OSError,ssl.SSLError) as e:
         raise Failure("目标站 TLS 验证失败，不生成 REALITY 配置；请换站点。") from e
 
-def sb_config(inbound):
-    return {"log":{"level":"warn"},"inbounds":[inbound],"outbounds":[{"type":"direct","tag":"direct"}],"route":{"final":"direct"}}
+def client_networks():
+    raw = prompt("允许的客户端 IP/CIDR（逗号分隔，输入 all 明确允许任意来源）")
+    if raw == "all":
+        return []
+    networks=[ipaddress.ip_network(x.strip(),strict=True) for x in raw.split(",")]
+    if any(n.prefixlen==0 for n in networks):
+        raise Failure("如要允许任意来源请明确输入 all。")
+    need("nft")
+    return [str(n) for n in networks]
+
+
+def sb_config(inbound, m):
+    rules = []
+    if m.get("clients"):
+        sources = [str(ipaddress.ip_network(v)) for v in m["clients"]]
+        rules.append({"source_ip_cidr": sources, "invert": True, "action": "reject"})
+    # Resolve names before checking destination addresses. Keep the normal
+    # direct outbound, but disallow proxy traffic to local and metadata services.
+    rules.extend([{"action": "resolve"},
+                  {"ip_is_private": True, "action": "reject"},
+                  {"ip_cidr": ["0.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+                               "169.254.0.0/16", "168.63.129.16/32", "224.0.0.0/3",
+                               "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"],
+                   "action": "reject"}])
+    return {"log":{"level":"warn"}, "inbounds":[inbound],
+            "dns":{"servers":[{"type":"local","tag":"system"}]},
+            "outbounds":[{"type":"direct","tag":"direct"}],
+            "route":{"rules":rules,"final":"direct"}}
+
+
 def snell_config(m):
     v=int(str(m["version"]).split(".")[0]);v=5 if v==4 else v
     if v not in (5,6):raise Failure("Snell 不支持此版本。")
     c={"type":"snell","tag":"snell-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],"version":v,"psk":m["password"]}
     if v==6:c["mode"]=m.get("mode","default")
     else:c["obfs_mode"]=m.get("obfs_mode","none")
-    return sb_config(c)
+    return sb_config(c,m)
 def hy2_config(m,d):
     c={"type":"hysteria2","tag":"hy2-in","listen":m.get("listen","::"),"listen_port":m["port"],
        "users":[{"password":m["password"]}],"tls":{"enabled":True,"certificate_path":str(d/"cert.pem"),"key_path":str(d/"key.pem")}}
     if m.get("obfs"):c["obfs"]={"type":"salamander","password":m["obfs"]}
-    return sb_config(c)
+    return sb_config(c,m)
 def reality_config(m):
     return sb_config({"type":"vless","tag":"reality-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],
                       "users":[{"uuid":m["uuid"],"flow":"xtls-rprx-vision"}],
                       "tls":{"enabled":True,"server_name":m["sni"],"reality":{"enabled":True,
                            "handshake":{"server":m["target"],"server_port":m["target_port"]},
-                           "private_key":m["private"],"short_id":[m["shortid"]]}}})
+                           "private_key":m["private"],"short_id":[m["shortid"]]}}},m)
 def config_text(p,m,d):
     if p=="snell":return jd(snell_config(m))
-    if p=="hy2":return jd(hy2_config(m,d))
+    if p=="hy2":
+        config=hy2_config(m,d)
+        tls=config["inbounds"][0]["tls"]
+        for key in ("certificate","key"):
+            tls[key]=Path(tls.pop(key+"_path")).read_text().splitlines()
+        return jd(config)
     return jd(reality_config(m))
 
 def make_cert(d,sni):
@@ -355,18 +388,59 @@ def fingerprint(p):
     return v
 
 def service_text(p):
-    b,c=binary(p),conf(p)
-    cmd=f"{b} run -c {c}"
-    hop=""
-    if p=="hy2":
-        helper=cfgdir(p)/"hop-helper.py"
-        hop=f"ExecStartPre=/usr/bin/env python3 {helper} --apply-hopping\nExecStopPost=/usr/bin/env python3 {helper} --remove-hopping\n"
-    return ("[Unit]\nDescription=SHV "+PROTO[p]+"\nAfter=network-online.target\nWants=network-online.target\n"
-            "[Service]\nType=simple\nUser=root\nUMask=0077\nNoNewPrivileges=true\n"
-            "LimitNOFILE=65536\nRestart=on-failure\nRestartSec=3\n"+hop+
-            f"ExecStart={cmd}\n[Install]\nWantedBy=multi-user.target\n")
+    helper = f"/usr/bin/python3 -I {cfgdir(p)}/service-helper.py"
+    return f"""[Unit]
+Description=Rkit {PROTO[p]}
+After=network-online.target nftables.service ufw.service firewalld.service
+Wants=network-online.target
+[Service]
+Type=simple
+DynamicUser=yes
+User=rkit-{p}
+LoadCredential=config.json:{conf(p)}
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+LimitCORE=0
+LimitNOFILE=65536
+Restart=on-failure
+RestartSec=5
+ExecStartPre=+{helper} --network-up {p}
+ExecStart={binary(p)} run -c %d/config.json
+ExecStopPost=+{helper} --network-down {p}
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def install_unit(p):
+    # Only the executable path needs traversal. Secrets stay in root-only directories.
+    for directory in (BIN, bindir(p)):
+        directory.chmod(0o711)
+    copy(Path(__file__).resolve(), cfgdir(p)/"service-helper.py")
+    write(unitpath(p), service_text(p), 0o644)
+    run(["systemctl", "daemon-reload"])
+
+
 def verify_config(p,b,c):
-    # Every protocol is parsed and validated by the actual pinned core.
+    # Never run an existing executable as root without verifying its contents.
+    if b==binary(p):
+        trusted_path(b)
+        with tempfile.TemporaryDirectory() as t:
+            staged=Path(t)/"verified"
+            stage_binary(p,CORE_VERSION,staged)
+            if sha(staged)!=sha(b):raise Failure("已安装核心与已验证核心不符。")
+            run([staged,"check","-c",c])
+        return
     run([b,"check","-c",c])
 
 def start_check(p,u=None):
@@ -378,25 +452,84 @@ def start_check(p,u=None):
         wanted="udp" if p=="hy2" else "tcp"
         if (wanted,m["port"]) not in listening():
             raise Failure(f"服务运行但未发现 {wanted.upper()} 监听端口 {m['port']}。")
-def save_snapshot(p):
+def trusted_path(path):
+    for item in (path, *path.parents):
+        st = item.lstat()
+        if item.is_symlink() or st.st_uid != os.geteuid() or st.st_mode & 0o022:
+            raise Failure(f"路径所有者、权限或链接不安全：{item}")
+    if not path.is_file():
+        raise Failure("需要普通文件。")
+
+
+def snapshot_files(p):
+    return ("meta.json", "cert.pem", "key.pem") if p=="hy2" else ("meta.json",)
+
+
+def snapshot_index(p,d):
+    return ROOT/".snapshots"/p/(d.name+".json")
+
+
+def save_snapshot(p,clients=None):
     if not owned(p): raise Failure("该服务未由本脚本管理。")
-    d=BACKUP/p/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3)); mkdir(d)
-    shutil.copytree(cfgdir(p),d/"config",copy_function=shutil.copy2)
-    copy(binary(p),d/"core",0o700);copy(unitpath(p),d/"service")
+    d=BACKUP/p/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3))
+    hashes={}
+    for name in snapshot_files(p):
+        src=cfgdir(p)/name
+        if src.is_symlink():raise Failure("不备份符号链接。")
+        if name=="meta.json" and clients is not None:
+            previous=read_meta(p)
+            previous["clients"]=clients
+            write(d/"config"/name,jd(previous))
+        else:
+            copy(src,d/"config"/name)
+        hashes[name]=sha(d/"config"/name)
+    write(snapshot_index(p,d),jd(hashes))
     return d
+
+
+def snapshot_meta(p,d):
+    if d.parent != BACKUP/p or d.is_symlink():
+        raise Failure("备份目录不可信。")
+    index=snapshot_index(p,d)
+    if not index.is_file():
+        raise Failure("旧备份缺少独立校验记录，拒绝自动恢复。")
+    trusted_path(index)
+    hashes=json.loads(index.read_text())
+    for name in snapshot_files(p):
+        f=d/"config"/name
+        trusted_path(f)
+        if sha(f)!=hashes[name]:
+            raise Failure("备份摘要不符，未更改服务。")
+    m=json.loads((d/"config/meta.json").read_text())
+    if m.get("backend")!="sing-box":raise Failure("备份类型不匹配。")
+    return m
+
+
 def restore_snapshot(p,d,was_active=True):
-    if not (d/"config"/"meta.json").is_file() or not (d/"core").is_file(): raise Failure("备份不完整。")
-    if unitpath(p).is_file():run(["systemctl","stop",service(p)])
-    for f in (d/"config").iterdir():
-        if f.is_file() and not f.is_symlink(): copy(f,cfgdir(p)/f.name,0o600)
-    copy(d/"core",binary(p),0o755); copy(d/"service",unitpath(p),0o644)
-    verify_config(p,binary(p),conf(p))
-    run(["systemctl","daemon-reload"])
-    if was_active: start_check(p)
-    else: run(["systemctl","stop",service(p)],check=False)
+    m=snapshot_meta(p,d)
+    if "clients" not in m:m["clients"]=client_networks()
+    m["core_version"]=CORE_VERSION
+    with tempfile.TemporaryDirectory() as t:
+        staged=Path(t)/"sing-box"
+        stage_binary(p,CORE_VERSION,staged)
+        data=config_text(p,m,d/"config")
+        check=Path(t)/"check.json"
+        write(check,data)
+        verify_config(p,staged,check)
+        if unitpath(p).is_file():run(["systemctl","stop",service(p)])
+        for name in snapshot_files(p):
+            if name!="meta.json":copy(d/"config"/name,cfgdir(p)/name)
+        write(meta(p),jd(m))
+        write(conf(p),data)
+        copy(staged,binary(p),0o755)
+        install_unit(p)
+    if was_active:start_check(p)
+    else:network_hook(p,False)
+
 
 def collect(p,b,version):
     m={"backend":"sing-box","core_version":CORE_VERSION,"version":version,"port":choose_port(),"server":host(prompt("客户端连接地址（填写本机公网 IP 或自有域名）"))}
+    m["clients"]=client_networks()
     if p in ("snell","hy2"): m["password"]=secret_input("认证密码")
     if p=="snell":
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 要求字母数字、下划线或短横线。")
@@ -448,7 +581,8 @@ def firewall_targets():
         return [["firewalld",zone,scope] for scope in ("runtime","permanent")]
     if shutil.which("nft"):
         entries=json.loads(run(["nft","-j","list","ruleset"]).stdout)["nftables"]
-        chains=[x["chain"] for x in entries if x.get("chain",{}).get("hook")=="input"]
+        chains=[x["chain"] for x in entries if x.get("chain",{}).get("hook")=="input"
+                and x["chain"]["table"] not in {"rkit_src_"+p for p in PROTO}]
         if chains and not all(c["family"] in ("ip","ip6") and c["table"]=="filter"
                               and c["name"]=="INPUT" for c in chains):
             if len(chains)!=1 or chains[0]["family"]!="inet" or chains[0]["type"]!="filter":
@@ -549,6 +683,7 @@ def sync_firewall(p,m=None):
         records.remove(r)
         write(path,jd(records))
     created=[]
+    removed=[]
     try:
         for target in targets:
             current=next((r for r in records if r["target"]==target and r["port"]==port),None)
@@ -561,15 +696,23 @@ def sync_firewall(p,m=None):
                     records.append(r)
                     created.append(r)
                     write(path,jd(records))
+        for r in records[:]:
+            if r not in desired:
+                removed.append(r)
+                forget(r)
     except (Failure,OSError,ValueError,KeyError):
+        for r in reversed(removed):
+            try:
+                if firewall_rule(r) and r not in records:
+                    records.append(r)
+                    write(path,jd(records))
+            except (Failure,OSError,ValueError,KeyError):
+                print("旧规则恢复失败，请检查 "+str(path))
         for r in reversed(created):
             try:forget(r)
             except (Failure,OSError,ValueError,KeyError):
                 print("防火墙回滚未完成，请检查 "+str(path))
         raise
-    for r in records[:]:
-        if r not in desired:
-            forget(r)
     if not records:path.unlink(missing_ok=True)
     if m:
         if targets:
@@ -578,22 +721,7 @@ def sync_firewall(p,m=None):
                 print("原生规则仅在运行时生效，保留前置限制。请检查前置拒绝规则，重启后可用选项 11 重新同步。")
         else:print("未识别到活动的本机过滤规则，未启用防火墙。")
 
-def configure_firewall(p,m):
-    try:
-        sync_firewall(p,m)
-    except (Failure,OSError,ValueError,KeyError) as e:
-        # The node has already moved. Do not leave its previous port exposed.
-        try:
-            path=ROOT/(".firewall-"+p+".json")
-            records=json.loads(path.read_text()) if path.exists() else []
-            for r in records[:]:
-                if r["port"]!=validate_port(m["port"]):
-                    firewall_rule(r,remove=True)
-                    records.remove(r)
-                    write(path,jd(records))
-        except (Failure,OSError,ValueError,KeyError):
-            print("旧规则清理未完成，请检查 "+str(path))
-        print(f"防火墙未完全同步：{e} 请手动核对或用选项 11 重试。")
+def network_notice(p,m):
     proto="UDP" if p=="hy2" else "TCP"
     print(f"请核对本机和云安全组入站 {proto}/{m['port']}，脚本不修改云安全组。")
     if p=="hy2" and m.get("hop"):
@@ -616,11 +744,11 @@ def new_install(p):
         try:
             mkdir(cfgdir(p));mkdir(bindir(p));copy(tmp,binary(p),0o755)
             if p=="hy2":
-                make_cert(cfgdir(p),m["sni"]);copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
+                make_cert(cfgdir(p),m["sni"])
             write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
             verify_config(p,binary(p),conf(p))
-            write(unitpath(p),service_text(p),0o644)
-            run(["systemctl","daemon-reload"]);start_check(p)
+            install_unit(p)
+            start_check(p)
             run(["systemctl","enable",service(p)])
         except Exception:
             run(["systemctl","disable","--now",service(p)],check=False)
@@ -629,13 +757,19 @@ def new_install(p):
             run(["systemctl","daemon-reload"],check=False)
             raise
     print("安装完成。")
-    configure_firewall(p,m)
-    show(p)
+    network_notice(p,m)
+    print("凭据已隐藏，需要时请选择节点配置导出。")
+
+def require_upgrade(p):
+    if read_meta(p).get("core_version") != CORE_VERSION or unitpath(p).read_text()!=service_text(p):
+        raise Failure("请先用选项 4 升级当前节点的核心及服务隔离设置。")
+
 
 def modify(p):
     if not owned(p): raise Failure("外部安装不自动重写配置。")
+    require_upgrade(p)
     m=json.loads(meta(p).read_text());old=m.copy()
-    print("1. 修改监听端口\n2. 修改认证凭据\n3. 修改客户端连接地址\n4. 协议专属设置\n0. 返回")
+    print("1. 修改监听端口\n2. 修改认证凭据\n3. 修改客户端连接地址\n4. 协议专属设置\n5. 客户端来源限制\n0. 返回")
     k=prompt("请选择")
     if k=="1":
         n=validate_port(prompt("新端口",m["port"]));free_port(n,exclude=m["port"]);m["port"]=n
@@ -644,6 +778,7 @@ def modify(p):
         else:
             m["password"]=secret_input("新密码")
             if p=="snell" and not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 格式无效")
+    elif k=="5": m["clients"]=client_networks()
     elif k=="3": m["server"]=host(prompt("客户端地址",m["server"]))
     elif k=="4":
         if p=="snell":
@@ -669,38 +804,43 @@ def modify(p):
         if was:start_check(p)
     except Exception:
         restore_snapshot(p,b,was);raise
-    if old["port"]!=m["port"]:configure_firewall(p,m)
-    show(p)
+    if old["port"]!=m["port"]:network_notice(p,m)
+    print("凭据已隐藏，需要时请选择节点配置导出。")
 def update(p):
     if not owned(p): raise Failure("外部安装不自动替换内核；可显式选择迁移。")
+    for item in (meta(p),unitpath(p),binary(p)):
+        trusted_path(item)
     m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
+    if "clients" not in m:m["clients"]=client_networks()
+    if p=="hy2" and m.get("hop") and "service-helper.py" not in unitpath(p).read_text():
+        raise Failure("旧版 HY2 跳跃表无法自动确认归属，请先核对并用旧版关闭跳跃。")
+    if m.get("clients"):need("nft")
     if not confirm(f"只将 {PROTO[p]} 切换至 sing-box {CORE_VERSION}（协议 {v}）？"):return
     with tempfile.TemporaryDirectory() as t:
         tb=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tb)
-        b=save_snapshot(p);was=is_active(service(p))
+        b=save_snapshot(p,m["clients"]);was=is_active(service(p))
         try:
             if was:run(["systemctl","stop",service(p)])
             m["version"]=v;m["core_version"]=CORE_VERSION
             if p=="snell" and v!="6":m["mode"]="default"
             write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
-            if p=="hy2":copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
             verify_config(p,tb,conf(p))
             copy(tb,binary(p),0o755)
+            install_unit(p)
             if was:start_check(p)
+            else:network_hook(p,False)
         except Exception:
             restore_snapshot(p,b,was);raise
-    print("仅此协议更新完成，原核心和配置已备份。")
+    print("仅此协议更新完成，原配置已备份。")
 
 def legacy_snell_meta():
     u,c,b=LEGACY["snell"]
     if not c.is_file() or not b.is_file(): raise Failure("旧 Snell 路径不符合已核对的上游脚本。")
+    trusted_path(c);trusted_path(b)
     cp=configparser.ConfigParser(interpolation=None);cp.read(c); s=cp["snell-server"]
-    r=run([b,"--version"],check=False)
-    v=(r.stdout or "")+(r.stderr or "")
-    if not re.search(r"(?<!\d)[456]\.\d+\.\d+",v):
-        r=run([b,"-v"],check=False);v+=r.stdout+(r.stderr or "")
-    ver=re.search(r"(?<!\d)[456]\.\d+\.\d+",v)
-    port=int(s["listen"].rsplit(":",1)[-1]);return {"port":port,"version":ver.group() if ver else "未知","password":s["psk"],"mode":s.get("mode","default")}
+    version=prompt("原 Snell 协议版本（4/5/6，仅读取配置，不运行旧程序）")
+    if version not in ("4","5","6"):raise Failure("旧协议版本无效。")
+    port=int(s["listen"].rsplit(":",1)[-1]);return {"port":port,"version":version,"password":s["psk"],"mode":s.get("mode","default")}
 def legacy_snell_layout():
     u,c,b=LEGACY["snell"]; m=legacy_snell_meta()
     if c.is_symlink() or b.is_symlink():raise Failure("发现符号链接，不自动修改旧安装。")
@@ -727,11 +867,25 @@ def normalize_old(p,m):
     else:m["version"]="vision"
     return m
 
+def migration_manifest(directory):
+    hashes={}
+    for f in directory.rglob("*"):
+        if f.is_symlink():raise Failure("旧安装含符号链接，拒绝自动迁移。")
+        if not f.is_dir():
+            trusted_path(f)
+            hashes[str(f.relative_to(directory))]=sha(f)
+    return hashes
+
+
 def migrate(p):
     # Migration is explicit, transactional and limited to the selected protocol.
     if owned(p):raise Failure("此协议已是 sing-box。")
     old=old_owned(p)
     if old:
+        trusted_path(unitpath(p))
+        trusted_path(meta(p))
+        migration_manifest(bindir(p))
+        migration_manifest(cfgdir(p))
         u=service(p);m=normalize_old(p,read_meta(p))
     elif p=="snell" and ext(p):
         u,c,b,old_meta=legacy_snell_layout()
@@ -747,6 +901,7 @@ def migrate(p):
     else:raise Failure("仅迁移本项目 v1 服务或已核实的外部 Snell，其他外部安装保持不动。")
     # Existing old port is intentionally reused. Stopped external services are not
     # allowed to overwrite a port now reserved or occupied by another service.
+    m["clients"]=client_networks()
     active=is_active(u)
     if not active:
         if any(port==m["port"] for _,port in listening()):raise Failure("旧端口正在被其他服务占用。")
@@ -764,16 +919,16 @@ def migrate(p):
         else:
             copy(c,backup/"snell-server.conf");copy(b,backup/"snell-server",0o700)
         write(backup/"state.json",jd({"service":u,"enabled":enabled,"active":active}))
+        baseline=migration_manifest(backup)
         stopped=False
         try:
             run(["systemctl","stop",u]);stopped=True
             # In source migration the old service remains disabled, not deleted.
             if any(port==m["port"] for _,port in listening()):raise Failure("停止旧服务后端口仍被占用。")
             mkdir(cfgdir(p));mkdir(bindir(p));copy(tb,binary(p),0o755)
-            if p=="hy2":copy(Path(__file__).resolve(),cfgdir(p)/"hop-helper.py")
             write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
             verify_config(p,binary(p),conf(p))
-            write(unitpath(p),service_text(p),0o644);run(["systemctl","daemon-reload"])
+            install_unit(p)
             start_check(p)
             if not active:run(["systemctl","stop",service(p)])
             if enabled:run(["systemctl","enable",service(p)])
@@ -785,6 +940,8 @@ def migrate(p):
             if stopped:
                 run(["systemctl","stop",service(p)],check=False)
                 if not old:run(["systemctl","disable",service(p)],check=False)
+                if migration_manifest(backup)!=baseline:
+                    raise Failure("迁移备份内容已变化，已停止自动回滚。")
                 unitpath(p).unlink(missing_ok=True)
                 shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
                 if old:
@@ -794,8 +951,8 @@ def migrate(p):
                 if active:run(["systemctl","start",u],check=False)
             raise
     print("已迁移所选协议，其他协议未动。原安装备份："+str(backup))
-    configure_firewall(p,m)
-    show(p)
+    network_notice(p,m)
+    print("凭据已隐藏，需要时请选择节点配置导出。")
 
 def snell_version(m):
     v=str(m["version"]).split(".")[0]
@@ -868,7 +1025,7 @@ def share_uri(p,m):
     h=m["server"];port=m["port"];qp=urllib.parse.urlencode
     if p=="snell":raise Failure("Snell 请使用已核实的 Mihomo 或 Loon 文本格式。")
     if p=="hy2":
-        pin=fingerprint(cfgdir(p)/"cert.pem");q={"sni":m["sni"],"insecure":"1","pinSHA256":pin}
+        pin=fingerprint(cfgdir(p)/"cert.pem");q={"sni":m["sni"],"insecure":"0","pinSHA256":pin}
         if m.get("obfs"):q.update({"obfs":"salamander","obfs-password":m["obfs"]})
         dest=endpoint(h,port)
         if m.get("hop"):dest=endpoint(h,f"{m['hop'][0]}-{m['hop'][1]}")
@@ -934,29 +1091,98 @@ def export_menu(p=None):
     for q in protocols:
         x=node_metadata(q)
         if x:records.append((q,x))
-    export_nodes(records,fmt)
+    if records and confirm("导出将显示明文凭据，请确认终端未被录制或共享。继续"):
+        export_nodes(records,fmt)
+
+def nft_owned_table(name, definition=None):
+    """Claim only a newly created table. Refuse deletion on any rule drift."""
+    receipt = ROOT/(".table-"+name)
+    if not definition and not receipt.exists():
+        return
+    need("nft")
+    def inspect():
+        body=run(["nft","-n","list","table","inet",name]).stdout
+        return hashlib.sha256(body.encode()).hexdigest()
+    tables=run(["nft","list","tables"]).stdout.splitlines()
+    present=f"table inet {name}" in tables
+    if present:
+        if not receipt.is_file() or receipt.read_text().splitlines()[0:1]!=[inspect()]:
+            raise Failure(f"表 {name} 归属不明或规则已变化，保留并停止操作。")
+        if definition:
+            if receipt.read_text().splitlines()[1:]!=[hashlib.sha256(definition.encode()).hexdigest()]:
+                raise Failure("已保存的规则与当前配置不同，请核对后重启该节点。")
+            return
+        run(["nft","delete","table","inet",name])
+    receipt.unlink(missing_ok=True)
+    if not definition:
+        return
+    # Exclusive creation prevents appending to a foreign table.
+    marker=secrets.token_hex(16)
+    rules=f'create table inet {name} {{ comment "Rkit-{marker}"; }}\n'+definition
+    with tempfile.TemporaryDirectory() as tmp:
+        f=Path(tmp)/"table.nft"
+        write(f,rules)
+        check=run(["nft","-c","-f",f],check=False)
+        if check.returncode:
+            raise Failure(f"nft 规则检查失败：{check.stderr[:500]}")
+        run(["nft","-f",f])
+    write(receipt,inspect()+"\n"+hashlib.sha256(definition.encode()).hexdigest())
+
 
 def hopping_rules(m):
-    h=m.get("hop")
-    if not h:return None
-    lo,hi=h;return f"table inet shv_hy2 {{ chain prerouting {{ type nat hook prerouting priority dstnat; policy accept; udp dport {lo}-{hi} redirect to :{m['port']}; }} }}\n"
+    if not m.get("hop"):return None
+    lo,hi=map(validate_port,m["hop"])
+    port=validate_port(m["port"])
+    if lo>hi or hi-lo>1000 or lo<=port<=hi:
+        raise Failure("无效跳跃范围。")
+    return (f"table inet shv_hy2 {{ chain prerouting {{ type nat hook prerouting priority dstnat; "
+            f"policy accept; udp dport {lo}-{hi} redirect to :{port}; }}\n}}\n")
+
+
 def apply_hop(remove=False):
-    # Only the precisely named table owned by this manager may be touched.
     if not meta("hy2").exists():return
-    m=json.loads(meta("hy2").read_text())
-    if not m.get("hop") and not m.get("hop_owned"):return
-    need("nft")
-    exists=run(["nft","list","table","inet","shv_hy2"],check=False).returncode==0
-    if exists and not m.get("hop_owned"):raise Failure("nft 表 shv_hy2 已被其他服务使用。")
-    rules=("delete table inet shv_hy2\n" if exists else "") + (hopping_rules(m) or "" if not remove else "")
-    if not rules:return
-    with tempfile.NamedTemporaryFile(mode="w",delete=False) as f:f.write(rules);path=f.name
-    try:
-        run(["nft","-c","-f",path]);run(["nft","-f",path])
-    finally:os.unlink(path)
+    nft_owned_table("shv_hy2",None if remove else hopping_rules(read_meta("hy2")))
+
+
+def source_table(p,m):
+    if not m.get("clients"):return None
+    proto="udp" if p=="hy2" else "tcp"
+    match=f"{proto} dport {validate_port(m['port'])}"
+    lines=[f"table inet rkit_src_{p} {{ chain inbound {{ type filter hook input priority -10; policy accept;"]
+    for cidr in m["clients"]:
+        network=ipaddress.ip_network(cidr)
+        family="ip" if network.version==4 else "ip6"
+        lines.append(f"{match} {family} saddr {network} return;")
+    lines.append(f"{match} drop; }}\n}}")
+    return "\n".join(lines)+"\n"
+
+
+def network_hook(p,up):
+    # systemd invokes this independently of the interactive manager's lock.
+    with open(ROOT/(".network-"+p+".lock"),"a") as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX)
+        m=read_meta(p)
+        name="rkit_src_"+p
+        error=ROOT/(".network-"+p+".error")
+        try:
+            if up:
+                nft_owned_table(name,source_table(p,m))
+                if p=="hy2":apply_hop()
+                sync_firewall(p,m)
+            else:
+                sync_firewall(p)
+                if p=="hy2":apply_hop(remove=True)
+                nft_owned_table(name)
+            error.unlink(missing_ok=True)
+        except Exception as exc:
+            write(error,f"{type(exc).__name__}: network sync failed\n")
+            raise
+
+
 def set_hopping():
     p="hy2"
     if not owned(p):raise Failure("需要脚本管理的 HY2。")
+    require_upgrade(p)
     need("nft");m=json.loads(meta(p).read_text());old=m.copy()
     if confirm("开启 HY2 端口跳跃？"):
         lo=validate_port(prompt("起始端口"));hi=validate_port(prompt("结束端口"))
@@ -978,21 +1204,29 @@ def set_hopping():
         if was:start_check(p)
     except Exception:
         restore_snapshot(p,b,was);raise
-    configure_firewall(p,m)
+    network_notice(p,m)
 
 def uninstall(p):
     if not owned(p):raise Failure("拒绝卸载外部服务。")
+    require_upgrade(p)
     if not confirm(f"卸载 {PROTO[p]}（会先备份，只删除本脚本管理的文件）？"):return
     b=save_snapshot(p)
-    sync_firewall(p)
-    run(["systemctl","disable","--now",service(p)])
-    if p=="hy2":apply_hop(remove=True)
+    was=is_active(service(p))
+    try:
+        run(["systemctl","stop",service(p)])
+        network_hook(p,False)
+        run(["systemctl","disable",service(p)])
+    except Exception:
+        if was:start_check(p)
+        raise
     unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"])
     shutil.rmtree(cfgdir(p));shutil.rmtree(bindir(p))
     print("已卸载；备份保留："+str(b))
 
 def status():
     for p in PROTO:
+        if (ROOT/(".network-"+p+".error")).exists():
+            print(f"{PROTO[p]} 防火墙同步失败，请核对规则后用选项 11 重试。")
         if owned(p):
             m=json.loads(meta(p).read_text());print(f"{PROTO[p]} | 本脚本 | {m['version']} / sing-box {m['core_version']} | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
         elif old_owned(p):
@@ -1016,20 +1250,21 @@ def restore_menu(p):
         raise Failure("发现外部或残留安装，不覆盖。")
     root=BACKUP/p
     def compatible(d):
-        try:return d.is_dir() and json.loads((d/"config/meta.json").read_text()).get("backend")=="sing-box"
+        try:return d.is_dir() and not d.is_symlink() and snapshot_index(p,d).is_file()
         except (OSError,ValueError):return False
     choices=sorted((d for d in root.iterdir() if compatible(d)),reverse=True) if root.is_dir() else []
     if not choices:raise Failure("没有 sing-box 版备份。")
     for i,d in enumerate(choices,1):print(i,d.name)
     k=int(prompt("编号（0 返回）","0"))
     if not 1<=k<=len(choices):return
-    d=choices[k-1];data=json.loads((d/"config/meta.json").read_text())
+    d=choices[k-1];data=snapshot_meta(p,d)
     free_port(data["port"],exclude=configured_port(p),ignore_hop=(p=="hy2"))
     if p=="hy2" and data.get("hop"):
         lo,hi=data["hop"];used=listening()
         if lo>hi or hi-lo>1000 or lo<=data["port"]<=hi:raise Failure("备份跳跃范围无效。")
         for n in range(lo,hi+1):free_port(n,ignore_hop=True,used_ports=used)
     if not confirm("恢复所选备份并仅替换当前协议？"):return
+    if installed:require_upgrade(p)
     undo=save_snapshot(p) if installed else None;was=is_active(service(p)) if installed else True
     try:
         restore_snapshot(p,d,was)
@@ -1041,7 +1276,7 @@ def restore_menu(p):
             unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"],check=False)
             shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
         raise
-    configure_firewall(p,data)
+    network_notice(p,data)
 
 def menu_protocol(p):
     while True:
@@ -1063,7 +1298,9 @@ def menu_protocol(p):
             elif k=="10":migrate(p)
             elif k=="11":
                 if not owned(p):raise Failure("只同步本脚本管理的节点。")
-                configure_firewall(p,read_meta(p))
+                require_upgrade(p)
+                network_hook(p,is_active(service(p)))
+                network_notice(p,read_meta(p))
             elif k=="0":return
         except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("未完成："+str(e))
 BBR_FILE = Path("/etc/sysctl.d/99-zz-rkit-bbr.conf")
@@ -1214,8 +1451,14 @@ def main():
     parser=argparse.ArgumentParser(description="Snell / HY2 / VLESS REALITY 独立三协议管理")
     parser.add_argument("--status",action="store_true");parser.add_argument("--apply-hopping",action="store_true")
     parser.add_argument("--remove-hopping",action="store_true");parser.add_argument("--version",action="version",version=VERSION)
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--network-up",choices=PROTO)
+    mode.add_argument("--network-down",choices=PROTO)
     a=parser.parse_args();os.umask(0o077)
     root_required()
+    if a.network_up or a.network_down:
+        network_hook(a.network_up or a.network_down, bool(a.network_up))
+        return
     if a.apply_hopping or a.remove_hopping:apply_hop(a.remove_hopping);return
     if a.status:status();return
     with open("/run/lock/shv-proxy.lock","a") as lock:

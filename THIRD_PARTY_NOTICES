@@ -1,26 +1,20 @@
-SHV Proxy v2 is an independent management script using sing-box's documented
-server configuration and CLI. It does not incorporate or dynamically execute
-the original Snell, Hysteria2, or v2ray-agent installers.
+Rkit 2.2.0 uses a modified build of sing-box 1.14.12, not an official binary.
+Upstream: https://github.com/SagerNet/sing-box
+Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
+License: GPL-3.0-or-later. A copy of LICENSE is in each core archive.
+Source base: https://github.com/SagerNet/sing-box/tree/68c269c0f816ab3740a29f8531ba544e56694506
+Corresponding source and builds:
+https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1
 
-The only newly installed core is unmodified official sing-box 1.14.11:
-  https://github.com/SagerNet/sing-box
-  Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
-  GNU General Public License, version 3 or (at your option) later.
-  Exact source revision: dd41fd809165ededc39f55d8017713cc7a223b30
-  https://github.com/SagerNet/sing-box/tree/dd41fd809165ededc39f55d8017713cc7a223b30
+Changes by Rkit, 2026-12-29: dependency revisions in go.mod/go.sum, reduced
+compile-time feature set, explicit Rkit build/version identification. No
+upstream Go source changes. The source archive includes the build script
+RKIT-BUILD.sh and Go module manifests. See ci/build-core.sh for exact
+toolchain, dependency revisions, source checksum, flags and packaging.
+On Linux with Go toolchain download enabled, bash and GNU tar, place that
+script at ci/build-core.sh in an empty working directory and run
+bash ci/build-core.sh amd64 (or arm64, 386, armv7) to build from the
+pinned upstream source. Go verifies module downloads via sum.golang.org.
 
-The fixed GitHub Release sing-box-1.14.11 supplies unmodified Linux archives,
-original license notices, the exact corresponding upstream source archive
-(including upstream build recipes, go.mod/go.sum and dependency references),
-and our SHA-256 manifest. Upstream source and dependencies are also accessible
-via the pinned upstream tree and its build scripts. No separate proprietary
-Snell, Hysteria or Xray core is downloaded or installed by v2.
-The previous v1 mirror remains historical and is not referenced by v2.
-
-Each protocol has its own service, configuration and independently maintained
-copy of the same sing-box binary; the verified archive is shared in the
-download cache. Snell v5 wire mode is compatible with v4 but sing-box does
-not implement the v5 QUIC proxy mode. V6 supports encrypted default/unshaped.
-
-System Python, OpenSSL, iproute2 and optional nftables are installed via the
-operating system's package manager.
+No standalone Snell, Hysteria, Xray or third-party installers run during
+deployment. System tools are provided by the host operating system.
