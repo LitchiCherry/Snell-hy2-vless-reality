@@ -428,7 +428,15 @@ def install_unit(p):
 
 
 def verify_config(p,b,c):
-    # Every protocol is parsed and validated by the actual pinned core.
+    # Never run an existing executable as root without verifying its contents.
+    if b==binary(p):
+        trusted_path(b)
+        with tempfile.TemporaryDirectory() as t:
+            staged=Path(t)/"verified"
+            stage_binary(p,CORE_VERSION,staged)
+            if sha(staged)!=sha(b):raise Failure("已安装核心与已验证核心不符。")
+            run([staged,"check","-c",c])
+        return
     run([b,"check","-c",c])
 
 def start_check(p,u=None):
@@ -810,7 +818,7 @@ def update(p):
             else:sync_firewall(p)
         except Exception:
             restore_snapshot(p,b,was);raise
-    print("仅此协议更新完成，原核心和配置已备份。")
+    print("仅此协议更新完成，原配置已备份。")
 
 def legacy_snell_meta():
     u,c,b=LEGACY["snell"]
@@ -1082,7 +1090,9 @@ def nft_owned_table(name, definition=None):
     with tempfile.TemporaryDirectory() as tmp:
         f=Path(tmp)/"table.nft"
         write(f,rules)
-        run(["nft","-c","-f",f])
+        check=run(["nft","-c","-f",f],check=False)
+        if check.returncode:
+            raise Failure(f"nft 规则检查失败：{check.stderr[:500]}")
         run(["nft","-f",f])
     write(receipt,inspect())
 
