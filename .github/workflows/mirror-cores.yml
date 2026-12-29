@@ -10,17 +10,59 @@ concurrency:
   group: rkit-${{ github.ref }}
   cancel-in-progress: false
 jobs:
+  core:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64, '386', armv7]
+    steps:
+      - name: Fetch build recipe
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir ci
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/ci/build-core.sh?ref=$GITHUB_SHA" > ci/build-core.sh
+      - run: bash ci/build-core.sh ${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: core-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
+
   validate:
+    needs: core
+    if: always() && (needs.core.result == 'success' || needs.core.result == 'skipped')
     permissions:
-      actions: read
       contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Use existing pinned release when available
+        id: existing
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=sing-box-1.14.12-rkit.1
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --pattern '*.modules' --dir dist
+            echo "found=yes" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: github.event_name == 'push' && steps.existing.outputs.found != 'yes'
         with:
           run-id: 52535337822
           github-token: ${{ github.token }}
+          pattern: core-*
+          merge-multiple: true
+          path: dist
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        if: github.event_name == 'workflow_dispatch'
+        with:
           pattern: core-*
           merge-multiple: true
           path: dist
@@ -36,7 +78,8 @@ jobs:
         run: |
           jq -r '(.assets + .sources)[] | .sha256 + "  dist/" + .name' assets.lock.json | sha256sum -c -
           for arch in amd64 arm64 386 armv7; do
-            awk '$1=="dep"{print $2,$3}' dist/$arch.modules | LC_ALL=C sort | sha256sum
+            awk '$1=="dep"{print $2,$3}' dist/$arch.modules | LC_ALL=C sort > versions
+            echo "d4ea70670fa52ba52de81c3f6a5b89af623ae35bc675a939323b0d0b1e7ee458  versions" | sha256sum -c -
           done
       - name: Regression and actual three-protocol traffic
         run: |
@@ -48,3 +91,77 @@ jobs:
         run: |
           command -v nft || (sudo apt-get update -qq && sudo apt-get install -y nftables)
           sudo env RKIT_DISPOSABLE_RUNNER=ubuntu-24.04 python3 -I tests/systemd_smoke.py dist
+      - name: Package exact commit with script digest from README
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' proxy.py)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          package="Rkit-v$version"
+          mkdir -p "$package/ci" "$package/tests"
+          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py ci/build-core.sh tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" > "$package/$f"
+            test -s "$package/$f"
+          done
+          cmp proxy.py "$package/proxy.py"
+          grep -F "$(sha256sum proxy.py)" "$package/README.md"
+          cp "$package"/{proxy.py,assets.lock.json,THIRD_PARTY_NOTICES} dist/
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "dist/$package.tar.gz" "$package"
+          cd dist
+          sha256sum proxy.py "$package.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-release
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-release
+          path: release
+      - name: Verify locked files and publish without replacing previous releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/assets.lock.json?ref=$GITHUB_SHA" > ../lock
+          cmp ../lock assets.lock.json
+          jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -
+          repo=$GITHUB_REPOSITORY
+          core="$(jq -r .mirror_tag ../lock)"
+          if ! gh release view "$core" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$core" --repo "$repo" --target "$GITHUB_SHA" --latest=false \
+              --title "Rkit patched sing-box 1.14.12-rkit.1" \
+              --notes "Modified GPL-3.0-or-later builds. Corresponding source includes dependency revisions and RKIT-BUILD.sh. See THIRD_PARTY_NOTICES for upstream revision and license." \
+              sing-box-*.tar.gz *.modules assets.lock.json THIRD_PARTY_NOTICES
+          fi
+          mkdir ../published
+          gh release download "$core" --repo "$repo" --pattern '*.tar.gz' --dir ../published
+          (cd ../published && jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -)
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/proxy.py?ref=$GITHUB_SHA" > ../script
+          cmp ../script proxy.py
+          version="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' proxy.py)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          sha256sum -c SHA256SUMS
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            echo "Existing release will not be overwritten."
+            exit 0
+          fi
+          gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
+            --title "Rkit $tag · 安全加固版" \
+            --notes "独立低权限服务、入站来源限制、私网与元数据访问限制、备份校验、停服清理和凭据隐藏。核心为 sing-box 1.14.12-rkit.1 定制构建。已有节点请逐个选择 4 升级。升级前先核对旧 HY2 跳跃规则。旧备份保留但不能直接恢复。请按 README 核对脚本固定摘要。" \
+            proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

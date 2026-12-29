@@ -168,7 +168,7 @@ class Regression(unittest.TestCase):
             dest=Path(t)
             for key in ("ROOT","BIN","UNIT","BACKUP","CACHE","SHORTCUT"):
                 stack.enter_context(patch.object(m,key,dest/key))
-            for key, val in {"ext":None,"listening":set(),"confirm":True,"is_active":True,"show":None,"verify_config":None,"install_shortcut":None,"start_check":None,"apply_hop":None,"need":None}.items():
+            for key, val in {"trusted_path":None,"ext":None,"listening":set(),"confirm":True,"is_active":True,"show":None,"verify_config":None,"install_shortcut":None,"start_check":None,"apply_hop":None,"need":None}.items():
                 stack.enter_context(patch.object(m,key,return_value=val))
             run=stack.enter_context(patch.object(m,"run",return_value=SimpleNamespace(returncode=0,stdout="")))
             def fake_stage(p,v,d):m.write(d,b"same-core",0o755)
@@ -222,6 +222,20 @@ class Regression(unittest.TestCase):
             f=Path(t)/"link"
             f.symlink_to(__file__)
             with self.assertRaises(m.Failure):m.trusted_path(f)
+
+    def test_network_change_rollback(self):
+        old=dict(port=20000,clients=[],core_version=m.CORE_VERSION)
+        with tempfile.TemporaryDirectory() as t,ExitStack() as stack:
+            stack.enter_context(patch.object(m,"ROOT",Path(t)))
+            m.write(m.meta("snell"),m.jd(old))
+            for key in ("owned","is_active","confirm","require_upgrade","free_port","run","verify_config","config_text"):
+                stack.enter_context(patch.object(m,key,return_value="ok"))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["1","30000"]))
+            stack.enter_context(patch.object(m,"save_snapshot",return_value="verified"))
+            stack.enter_context(patch.object(m,"start_check",side_effect=m.Failure("network hook failed")))
+            restore=stack.enter_context(patch.object(m,"restore_snapshot"))
+            with self.assertRaises(m.Failure):m.modify("snell")
+            restore.assert_called_once_with("snell","verified","ok")
 
     def test_private_route(self):
         c=m.sb_config({},dict(clients=["192.0.2.1/32"]))

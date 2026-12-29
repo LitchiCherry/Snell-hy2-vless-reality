@@ -317,7 +317,11 @@ def client_networks():
     raw = prompt("允许的客户端 IP/CIDR（逗号分隔，输入 all 明确允许任意来源）")
     if raw == "all":
         return []
-    return [str(ipaddress.ip_network(x.strip(), strict=True)) for x in raw.split(",")]
+    networks=[ipaddress.ip_network(x.strip(),strict=True) for x in raw.split(",")]
+    if any(n.prefixlen==0 for n in networks):
+        raise Failure("如要允许任意来源请明确输入 all。")
+    need("nft")
+    return [str(n) for n in networks]
 
 
 def sb_config(inbound, m):
@@ -465,14 +469,19 @@ def snapshot_index(p,d):
     return ROOT/".snapshots"/p/(d.name+".json")
 
 
-def save_snapshot(p):
+def save_snapshot(p,clients=None):
     if not owned(p): raise Failure("该服务未由本脚本管理。")
     d=BACKUP/p/(time.strftime("%Y%m%d-%H%M%S")+"-"+secrets.token_hex(3))
     hashes={}
     for name in snapshot_files(p):
         src=cfgdir(p)/name
         if src.is_symlink():raise Failure("不备份符号链接。")
-        copy(src,d/"config"/name)
+        if name=="meta.json" and clients is not None:
+            previous=read_meta(p)
+            previous["clients"]=clients
+            write(d/"config"/name,jd(previous))
+        else:
+            copy(src,d/"config"/name)
         hashes[name]=sha(d/"config"/name)
     write(snapshot_index(p,d),jd(hashes))
     return d
@@ -498,6 +507,7 @@ def snapshot_meta(p,d):
 
 def restore_snapshot(p,d,was_active=True):
     m=snapshot_meta(p,d)
+    if "clients" not in m:m["clients"]=client_networks()
     m["core_version"]=CORE_VERSION
     with tempfile.TemporaryDirectory() as t:
         staged=Path(t)/"sing-box"
@@ -514,7 +524,7 @@ def restore_snapshot(p,d,was_active=True):
         copy(staged,binary(p),0o755)
         install_unit(p)
     if was_active:start_check(p)
-    else:sync_firewall(p)
+    else:network_hook(p,False)
 
 
 def collect(p,b,version):
@@ -798,14 +808,17 @@ def modify(p):
     print("凭据已隐藏，需要时请选择节点配置导出。")
 def update(p):
     if not owned(p): raise Failure("外部安装不自动替换内核；可显式选择迁移。")
+    for item in (meta(p),unitpath(p),binary(p)):
+        trusted_path(item)
     m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
     if "clients" not in m:m["clients"]=client_networks()
-    if p=="hy2" and m.get("hop") and not (ROOT/".table-shv_hy2").exists():
+    if p=="hy2" and m.get("hop") and "service-helper.py" not in unitpath(p).read_text():
         raise Failure("旧版 HY2 跳跃表无法自动确认归属，请先核对并用旧版关闭跳跃。")
+    if m.get("clients"):need("nft")
     if not confirm(f"只将 {PROTO[p]} 切换至 sing-box {CORE_VERSION}（协议 {v}）？"):return
     with tempfile.TemporaryDirectory() as t:
         tb=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tb)
-        b=save_snapshot(p);was=is_active(service(p))
+        b=save_snapshot(p,m["clients"]);was=is_active(service(p))
         try:
             if was:run(["systemctl","stop",service(p)])
             m["version"]=v;m["core_version"]=CORE_VERSION
@@ -815,7 +828,7 @@ def update(p):
             copy(tb,binary(p),0o755)
             install_unit(p)
             if was:start_check(p)
-            else:sync_firewall(p)
+            else:network_hook(p,False)
         except Exception:
             restore_snapshot(p,b,was);raise
     print("仅此协议更新完成，原配置已备份。")
@@ -854,11 +867,25 @@ def normalize_old(p,m):
     else:m["version"]="vision"
     return m
 
+def migration_manifest(directory):
+    hashes={}
+    for f in directory.rglob("*"):
+        if f.is_symlink():raise Failure("旧安装含符号链接，拒绝自动迁移。")
+        if not f.is_dir():
+            trusted_path(f)
+            hashes[str(f.relative_to(directory))]=sha(f)
+    return hashes
+
+
 def migrate(p):
     # Migration is explicit, transactional and limited to the selected protocol.
     if owned(p):raise Failure("此协议已是 sing-box。")
     old=old_owned(p)
     if old:
+        trusted_path(unitpath(p))
+        trusted_path(meta(p))
+        migration_manifest(bindir(p))
+        migration_manifest(cfgdir(p))
         u=service(p);m=normalize_old(p,read_meta(p))
     elif p=="snell" and ext(p):
         u,c,b,old_meta=legacy_snell_layout()
@@ -892,6 +919,7 @@ def migrate(p):
         else:
             copy(c,backup/"snell-server.conf");copy(b,backup/"snell-server",0o700)
         write(backup/"state.json",jd({"service":u,"enabled":enabled,"active":active}))
+        baseline=migration_manifest(backup)
         stopped=False
         try:
             run(["systemctl","stop",u]);stopped=True
@@ -912,6 +940,8 @@ def migrate(p):
             if stopped:
                 run(["systemctl","stop",service(p)],check=False)
                 if not old:run(["systemctl","disable",service(p)],check=False)
+                if migration_manifest(backup)!=baseline:
+                    raise Failure("迁移备份内容已变化，已停止自动回滚。")
                 unitpath(p).unlink(missing_ok=True)
                 shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
                 if old:
@@ -1234,6 +1264,7 @@ def restore_menu(p):
         if lo>hi or hi-lo>1000 or lo<=data["port"]<=hi:raise Failure("备份跳跃范围无效。")
         for n in range(lo,hi+1):free_port(n,ignore_hop=True,used_ports=used)
     if not confirm("恢复所选备份并仅替换当前协议？"):return
+    if installed:require_upgrade(p)
     undo=save_snapshot(p) if installed else None;was=is_active(service(p)) if installed else True
     try:
         restore_snapshot(p,d,was)
@@ -1430,7 +1461,7 @@ def main():
         return
     if a.apply_hopping or a.remove_hopping:apply_hop(a.remove_hopping);return
     if a.status:status();return
-    with open("/run/rkit-manager.lock","a") as lock:
+    with open("/run/lock/shv-proxy.lock","a") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
         try:

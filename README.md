@@ -2,26 +2,31 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.1.1** · [固定核心 sing-box 1.14.11](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.11) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.0** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+
+## 从旧版升级
+
+**请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，逐个进入已托管协议的 **4 更新核心**，选择原协议版本并填写允许来源。每次只重启当前节点，确认可用后再升级下一个。旧服务在升级前仍按原权限运行。
+
+外部 Snell 可继续独立使用。选择 10 迁移时需要手动提供旧协议版本，Rkit 不执行旧程序探测版本。不会自动迁移或替换外部服务。
 
 ## 快速开始
 
-适用于使用 systemd 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
+已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.1.1 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.1.1)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.0 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.0)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
-在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并核对发布清单。脚本以 root 权限运行，建议先审阅源码。同源校验用于检查下载完整性。
+在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
 ```bash
 (
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.1.1
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.0
   curl -fsSL "$url/proxy.py" -o proxy.py
-  curl -fsSL "$url/SHA256SUMS" -o SHA256SUMS
-  grep '  proxy.py$' SHA256SUMS | sha256sum -c -
-  python3 proxy.py
+  echo '9dfeac40774a92a85d27ad2afec72ab90275df8de7db24c12d62453337aa555c  proxy.py' | sha256sum -c -
+  python3 -I proxy.py
 )
 ```
 
@@ -77,20 +82,32 @@ BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件
 
 ## 防火墙与云安全组
 
-安装、改端口、迁移、恢复及调整跳跃设置时，脚本会尝试同步本机入站规则。自动创建的放行规则对来源地址不设限。如需限制访问来源，请在云安全组设置允许的客户端地址，并检查本机已有策略。
+安装、迁移或首次升级时，填写客户端来源 IP 或 CIDR，多个地址用英文逗号分隔。可通过 **3 修改 → 5 客户端来源限制** 调整。只有明确输入 all 才取消来源限制。地址变化可能导致连接中断。
+
+来源限制由独立 nftables 输入链和 sing-box 路由共同执行。系统防火墙中的放行项仍按端口添加，请同时在云安全组限制来源。代理出站默认拒绝私网、回环、链路本地和常见云元数据地址。此策略可能影响访问自建内网服务。
 
 | 本机环境 | 处理方式 |
 | --- | --- |
 | UFW | 通过注释标记规则，遇到已有同端口规则时保留并提示核对 |
 | firewalld | 分别处理运行时与永久规则。多个活动区域时提示手动核对 |
-| 原生 iptables / ip6tables、受支持的 nftables 单一 inet 输入链 | 添加带标记的运行时规则。重启或重载防火墙后用选项 11 重新同步 |
+| 原生 iptables / ip6tables、受支持的 nftables 单一 inet 输入链 | 添加带标记的运行时规则。服务启动时同步，手动重载防火墙后用选项 11 检查并同步 |
 | 未启用防火墙或规则结构无法识别 | 不主动启用防火墙。遇到复杂规则或多个管理器冲突时请手动检查 |
 
-脚本在配置目录单独记录规则归属，改端口或卸载时按记录清理。不会清空规则集或关闭防火墙。**停止服务不会删除放行规则。** 同步失败时节点仍可能运行，请根据终端提示核对本机规则并重试。
+脚本在配置目录单独记录规则归属，改端口或卸载时按记录清理。不会清空规则集或关闭防火墙。启动前同步，停服后清理当前节点的放行规则。网络同步失败会阻止启动，修改失败会尝试恢复备份。专用表内容发生外部变化时保留现场，检查日志及规则归属后再用选项 11 同步。
 
 **云安全组需自行配置。** Snell 和 REALITY 放行所选 TCP 端口，HY2 放行所选 UDP 主端口。开启 HY2 跳跃后还需在云安全组允许整个 UDP 跳跃范围。本机通过专用 nftables 表 `inet shv_hy2` 将流量重定向至主端口，INPUT 链按主端口放行。
 
 如果节点显示运行但客户端无法连接，先用 `Rkit --status` 和子菜单 5 核对服务、日志及端口，再检查防火墙前置拒绝规则、云安全组和客户端地址。HY2 还需确认网络允许 UDP。
+
+## 权限与备份
+
+每个服务由 systemd 分配独立非 root 用户，仅读取自身运行凭据。管理器及防火墙钩子需要 root。安装、修改和迁移结束时不打印密码，明确确认导出后才显示。HY2 优先使用支持指纹验证的客户端；不支持固定指纹时不要关闭证书检查。
+
+新备份只包含节点数据和必要的证书密钥。独立校验索引位于 /etc/shv-proxy/.snapshots/，异地备份需同时保管该目录，限制访问权限。恢复会验证数据，使用校验后的固定核心重新生成配置和服务。旧版未登记校验值的备份保留，但不能自动恢复。校验索引不能防御已掌握主机 root 权限的攻击者。
+
+## 构建与安全验证
+
+基于 sing-box 1.14.12 的 [定制构建](ci/build-core.sh) 更新依赖并仅启用需要的特性。归档和对应源码按 SHA-256 固定。四个架构的模块清单随核心发布。对照 2026-12-16 的 Go 公告库快照，原报告的 38 条依赖版本匹配均未再命中。此结果不涵盖之后的公告或未知问题。
 
 ## 文件与验证
 
@@ -98,7 +115,7 @@ BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件
 - 服务名为 `shv-snell.service`、`shv-hy2.service` 和 `shv-reality.service`。
 - 下载的核心归档按 [资源清单](assets.lock.json) 校验 SHA-256。上游来源、对应源码和许可见 [第三方声明](THIRD_PARTY_NOTICES)。
 
-在仓库根目录运行单元测试。防火墙测试模拟系统命令，真实 VPS 的网络策略和公网连通性需在部署后单独验证。
+在仓库根目录运行单元测试。单元测试模拟系统命令。CI 另在一次性 Ubuntu 24.04 主机运行真实服务测试，请勿在生产机执行 tests/systemd_smoke.py。VPS 的网络策略和公网连通性需在部署后单独验证。
 
 ```bash
 python3 -m unittest discover -s tests -v
