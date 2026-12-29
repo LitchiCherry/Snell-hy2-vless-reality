@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220]
+    branches: [main, rkit-security-220, rkit-221-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -163,5 +163,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "独立低权限服务、入站来源限制、私网与元数据访问限制、备份校验、停服清理和凭据隐藏。核心为 sing-box 1.14.12-rkit.1 定制构建。已有节点请逐个选择 4 升级。升级前先核对旧 HY2 跳跃规则。旧备份保留但不能直接恢复。请按 README 核对脚本固定摘要。" \
+            --notes "自动识别服务器公网地址，HY2 安装时自动填写地址与 SNI。独立低权限服务、入站来源限制、私网与元数据访问限制、备份校验、停服清理和凭据隐藏。核心为 sing-box 1.14.12-rkit.1 定制构建。已有节点请逐个选择 4 升级。升级前先核对旧 HY2 跳跃规则。旧备份保留但不能直接恢复。请按 README 核对脚本固定摘要。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

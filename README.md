@@ -2,7 +2,13 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.0** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.1** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+
+## 服务器地址识别
+
+新建节点时优先读取 SSH 连接的服务器端公网 IP，再查本机路由选用的公网源地址。仅检测到非公网路由时，若安装了 curl，会通过 HTTPS 向 ipify 查询出口 IP，不发送节点凭据。设置环境变量 RKIT_NO_IP_LOOKUP=1 可跳过外部查询。检测成功时直接使用，失败时按回车重新检测或输入服务器公网 IP、域名。HY2 使用该地址作为初始证书 SNI。
+
+出口 IP 可能与入站地址不同，特别是 NAT、多网卡和端口映射环境。可用协议子菜单「3 修改 → 3 客户端连接地址」更正。已有节点和域名不会自动覆盖。设备来源 IP/CIDR 是独立的访问限制，留空时重新询问，输入 all 才允许任意来源。
 
 ## 从旧版升级
 
@@ -14,7 +20,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.0 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.0)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.1 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.1)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -23,9 +29,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.0
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.1
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '9dfeac40774a92a85d27ad2afec72ab90275df8de7db24c12d62453337aa555c  proxy.py' | sha256sum -c -
+  echo '3775bc9f99b52d606120f705937160b898d2019948059370d84b81fe443c697a  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```

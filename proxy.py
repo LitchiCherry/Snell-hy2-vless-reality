@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -313,15 +313,108 @@ def test_target(h,p):
     except (OSError,ssl.SSLError) as e:
         raise Failure("目标站 TLS 验证失败，不生成 REALITY 配置；请换站点。") from e
 
+def public_ip(value, version):
+    if "%" in value:
+        return None
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return None
+    if (address.version != version or not address.is_global or address.is_multicast
+            or address.is_reserved or address.is_loopback or address.is_link_local
+            or getattr(address, "ipv4_mapped", None)):
+        return None
+    return str(address)
+
+
+def route_address(version):
+    # UDP connect selects an outbound source locally. No datagram is sent.
+    family, destination = ((socket.AF_INET, "1.1.1.1") if version == 4 else
+                           (socket.AF_INET6, "2606:4700:4700::1111"))
+    try:
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.connect((destination, 443))
+            return sock.getsockname()[0]
+    except OSError:
+        return None
+
+
+def nat_address(version):
+    url = "https://api.ipify.org" if version == 4 else "https://api6.ipify.org"
+    try:
+        answer = run(["curl", "-q", "-fsS", f"-{version}", "--noproxy", "*",
+                      "--connect-timeout", "2", "--max-time", "4",
+                      "--max-filesize", "128", url], timeout=5)
+        return public_ip(answer.stdout.strip(), version)
+    except (Failure, UnicodeError):
+        return None
+
+
+def detect_server_address(versions):
+    # SSH_CONNECTION contains client IP/port followed by server IP/port.
+    ssh = os.environ.get("SSH_CONNECTION", "").split()
+    local = ssh[2] if len(ssh) == 4 else ""
+    for version in versions:
+        address = public_ip(local, version)
+        if address:
+            print(f"自动识别服务器公网地址：{address}（SSH 服务端）")
+            return address
+    private_routes = []
+    for version in versions:
+        source = route_address(version)
+        if not source:
+            continue
+        address = public_ip(source, version)
+        if address:
+            print(f"自动识别服务器公网地址：{address}（本机路由）")
+            return address
+        private_routes.append(version)
+    if private_routes and shutil.which("curl") and os.environ.get("RKIT_NO_IP_LOOKUP") != "1":
+        print("本机路由仅提供非公网地址，通过 ipify 查询出口 IP。")
+        for version in private_routes:
+            address = nat_address(version)
+            if address:
+                print(f"识别到公网出口：{address}。若入站映射不同，请在「修改 → 客户端连接地址」更正。")
+                return address
+    return None
+
+
+def server_address(versions=(4, 6)):
+    while True:
+        detected=detect_server_address(versions)
+        if detected:
+            return detected
+        value=prompt("未识别到服务器公网 IP（回车重试，或输入公网 IP / 域名，0 取消）")
+        if not value:
+            continue
+        if value=="0":
+            raise Failure("已取消。")
+        try:
+            value=host(value)
+            if ":" in value and 6 not in versions:
+                raise Failure("此服务仅监听 IPv4。")
+            return value
+        except Failure as exc:
+            print(exc)
+
+
 def client_networks():
-    raw = prompt("允许的客户端 IP/CIDR（逗号分隔，输入 all 明确允许任意来源）")
-    if raw == "all":
-        return []
-    networks=[ipaddress.ip_network(x.strip(),strict=True) for x in raw.split(",")]
-    if any(n.prefixlen==0 for n in networks):
-        raise Failure("如要允许任意来源请明确输入 all。")
-    need("nft")
-    return [str(n) for n in networks]
+    while True:
+        raw=prompt("允许哪些设备连接？填写设备的公网 IP/CIDR，多个用逗号分隔，或输入 all 允许任意来源，0 取消")
+        if raw=="0":
+            raise Failure("已取消。")
+        if raw.lower()=="all":
+            return []
+        try:
+            networks=[ipaddress.ip_network(x.strip(),strict=True) for x in raw.split(",")]
+        except ValueError:
+            print("请明确填写来源地址或 all，留空不会开放端口。")
+            continue
+        if any(n.prefixlen==0 for n in networks):
+            print("如要允许任意来源请明确输入 all。")
+            continue
+        need("nft")
+        return [str(n) for n in networks]
 
 
 def sb_config(inbound, m):
@@ -528,7 +621,11 @@ def restore_snapshot(p,d,was_active=True):
 
 
 def collect(p,b,version):
-    m={"backend":"sing-box","core_version":CORE_VERSION,"version":version,"port":choose_port(),"server":host(prompt("客户端连接地址（填写本机公网 IP 或自有域名）"))}
+    m={"backend":"sing-box","core_version":CORE_VERSION,"version":version,"port":choose_port(),"server":server_address()}
+    if ":" in m["server"]:
+        m["listen"]="::"
+    elif p=="hy2" and re.fullmatch(r"[0-9.]+",m["server"]):
+        m["listen"]="0.0.0.0"
     m["clients"]=client_networks()
     if p in ("snell","hy2"): m["password"]=secret_input("认证密码")
     if p=="snell":
@@ -896,11 +993,12 @@ def migrate(p):
         if sec.get("ipv6","false").lower() not in ("false","0","no"):raise Failure("旧 Snell 使用 IPv6，需手动迁移。")
         if sec.get("obfs","none") not in ("none","http"):raise Failure("旧 Snell 混淆模式不支持自动迁移。")
         if any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p))):raise Failure("存在旧管理文件，不覆盖。")
-        old_meta["server"]=host(prompt("客户端公网地址"));old_meta["obfs_mode"]=sec.get("obfs","none")
+        old_meta["server"]=server_address((4,));old_meta["obfs_mode"]=sec.get("obfs","none")
         m=normalize_old(p,old_meta)
     else:raise Failure("仅迁移本项目 v1 服务或已核实的外部 Snell，其他外部安装保持不动。")
     # Existing old port is intentionally reused. Stopped external services are not
     # allowed to overwrite a port now reserved or occupied by another service.
+    if not m.get("server"):m["server"]=server_address((6,) if ":" in m.get("listen","") else (4,))
     m["clients"]=client_networks()
     active=is_active(u)
     if not active:
@@ -1059,8 +1157,10 @@ def node_metadata(p):
     if ext(p) and p=="snell":
         m=legacy_snell_meta()
         print("外部 Snell：",m["version"],"端口",m["port"])
-        m["server"]=host(prompt("客户端公网地址"))
         cp=configparser.ConfigParser(interpolation=None);cp.read(LEGACY["snell"][1])
+        bind=cp["snell-server"]["listen"].rsplit(":",1)[0].strip("[]")
+        family=6 if ":" in bind else 4
+        m["server"]=public_ip(bind,family) or server_address((family,))
         m["obfs_mode"]=cp["snell-server"].get("obfs","none")
         return m
     if ext(p):print(f"外部 {PROTO[p]} 非本脚本管理，不读取私钥或猜测节点配置。")

@@ -250,6 +250,68 @@ class Regression(unittest.TestCase):
             m.export_menu("snell")
             out.assert_not_called()
 
+class ServerAddressTests(unittest.TestCase):
+    def setUp(self):
+        stack=ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(patch.dict(m.os.environ,{"SSH_CONNECTION":"","RKIT_NO_IP_LOOKUP":"0"}))
+        stack.enter_context(patch.object(m.shutil,"which",return_value="/usr/bin/curl"))
+        self.route=stack.enter_context(patch.object(m,"route_address",return_value=None))
+        self.run=stack.enter_context(patch.object(m,"run",return_value=SimpleNamespace(stdout="8.8.4.4\n")))
+        self.prompt=stack.enter_context(patch.object(m,"prompt",side_effect=AssertionError("unexpected prompt")))
+
+    def test_ssh_server_not_client(self):
+        m.os.environ["SSH_CONNECTION"]="9.9.9.9 51000 8.8.8.8 22"
+        self.assertEqual(m.server_address(),"8.8.8.8")
+        self.route.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_no_public_ssh(self):
+        m.os.environ["SSH_CONNECTION"]="9.9.9.9 51000 10.0.0.7 22"
+        self.route.side_effect=["8.8.8.8"]
+        self.assertEqual(m.server_address(),"8.8.8.8")
+        self.run.assert_not_called()
+
+    def test_nat(self):
+        self.route.side_effect=["10.0.0.1",None]
+        self.assertEqual(m.server_address(),"8.8.4.4")
+        self.assertIn("-4",self.run.call_args.args[0])
+
+    def test_hy2_v6(self):
+        self.route.side_effect=[None,"2606:4700:4700::1111"]
+        with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",return_value=[]),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",return_value=False):
+            info=m.collect("hy2",None,"2")
+        self.assertEqual(info["listen"],"::")
+        self.assertEqual(info["server"],info["sni"])
+        self.assertEqual(info["server"],"2606:4700:4700::1111")
+        self.run.assert_not_called()
+
+    def test_blank_retries_in_place(self):
+        self.route.side_effect=[None,None,"8.8.8.8"]
+        self.prompt.side_effect=[""]
+        self.assertEqual(m.server_address(),"8.8.8.8")
+
+    def test_invalid_endpoint(self):
+        for x in ("","127.0.0.1","169.254.1.1","100.64.0.1","224.0.0.1","::1","fe80::1","ff02::1","<html>"):
+            self.assertIsNone(m.public_ip(x,6 if ":" in x else 4))
+        self.route.return_value="192.168.1.1"
+        self.run.return_value.stdout="::1"
+        self.prompt.side_effect=["node.example.org"]
+        self.assertEqual(m.server_address((4,)),"node.example.org")
+
+    def test_no_lookup(self):
+        m.os.environ["RKIT_NO_IP_LOOKUP"]="1"
+        self.route.return_value="10.0.0.1"
+        self.prompt.side_effect=["node.example.org"]
+        self.assertEqual(m.server_address(),"node.example.org")
+        self.run.assert_not_called()
+
+    def test_sources_must_be_explicit(self):
+        self.prompt.side_effect=["","all"]
+        self.assertEqual(m.client_networks(),[])
+        self.assertEqual(self.prompt.call_count,2)
+
+
 class BBRTests(unittest.TestCase):
     def setUp(self):
         stack = ExitStack()
