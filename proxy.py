@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.11',
  'core_version': '1.14.11',
@@ -1066,6 +1066,150 @@ def menu_protocol(p):
                 configure_firewall(p,read_meta(p))
             elif k=="0":return
         except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("未完成："+str(e))
+BBR_FILE = Path("/etc/sysctl.d/99-zz-rkit-bbr.conf")
+TCP_CC = "net.ipv4.tcp_congestion_control"
+TCP_AVAILABLE = "net.ipv4.tcp_available_congestion_control"
+
+
+def tcp_value(key):
+    return run(["sysctl", "-n", key]).stdout.strip()
+
+
+QDISC = "net.core.default_qdisc"
+
+
+def bbr_config(previous, target):
+    cc, queue = previous
+    return (f"# Rkit TCP previous={cc} queue={queue}\n"
+            f"{QDISC} = {target[1]}\n{TCP_CC} = {target[0]}\n")
+
+
+def bbr_saved():
+    if BBR_FILE.is_symlink() or (BBR_FILE.exists() and not BBR_FILE.is_file()):
+        raise Failure(f"拒绝修改非普通文件 {BBR_FILE}")
+    if not BBR_FILE.exists():
+        return None
+    data = BBR_FILE.read_text()
+    name = r"([a-zA-Z0-9_-]+)"
+    match = re.fullmatch(
+        rf"# Rkit TCP previous={name} queue={name}\n"
+        rf"net\.core\.default_qdisc = {name}\nnet\.ipv4\.tcp_congestion_control = {name}\n", data)
+    if match:
+        cc, queue, new_queue, new_cc = match.groups()
+        return (cc, queue), (new_cc, new_queue)
+    # Earlier local builds only managed the TCP setting.
+    old = re.fullmatch(rf"# Rkit TCP previous={name}\nnet\.ipv4\.tcp_congestion_control = {name}\n", data)
+    if old:
+        queue = tcp_value(QDISC)
+        return (old[1], queue), (old[2], queue)
+    raise Failure(f"{BBR_FILE} 内容不属于 Rkit 或已修改，未覆盖。")
+
+
+def bbr_values():
+    return tcp_value(TCP_CC), tcp_value(QDISC)
+
+
+def bbr_status():
+    current = bbr_values()
+    state = "已开启" if current[0] == "bbr" else "未开启"
+    print(f"BBR 默认状态：{state} | TCP 算法：{current[0]} | 默认队列：{current[1]}")
+    print("内核已注册算法：" + tcp_value(TCP_AVAILABLE))
+    saved = bbr_saved()
+    if saved:
+        print("Rkit 持久化设置：" + " + ".join(saved[1]) + "，原设置：" + " + ".join(saved[0]))
+        if current != saved[1]:
+            print("当前值与 Rkit 设置不同，请检查其他 sysctl 配置。")
+    else:
+        print("Rkit 未设置持久化规则。")
+
+
+def apply_bbr(current, target, baseline):
+    changed = []
+    try:
+        for key, before, after in ((QDISC, current[1], target[1]), (TCP_CC, current[0], target[0])):
+            if before == after:
+                continue
+            changed.append((key, before, after))
+            run(["sysctl", "-w", f"{key}={after}"])
+            if tcp_value(key) != after:
+                raise Failure(f"内核未应用 {key}={after}。")
+        if target == baseline:
+            BBR_FILE.unlink()
+        else:
+            write(BBR_FILE, bbr_config(baseline, target), 0o644)
+    except (Failure, OSError, KeyboardInterrupt):
+        failed = []
+        for key, before, after in reversed(changed):
+            try:
+                if tcp_value(key) == after:
+                    run(["sysctl", "-w", f"{key}={before}"])
+                if tcp_value(key) != before:
+                    failed.append(key)
+            except (Failure, OSError):
+                failed.append(key)
+        if failed:
+            raise Failure("回滚未完成，请核对 " + ", ".join(failed))
+        raise
+
+
+def set_bbr(enable):
+    current = bbr_values()
+    saved = bbr_saved()
+    if saved and current != saved[1]:
+        raise Failure(f"系统设置已变化，请先核对 {BBR_FILE} 和其他 sysctl 配置。")
+    if not all(re.fullmatch(r"[a-zA-Z0-9_-]+", value) for value in current):
+        raise Failure("无法识别当前算法或队列。")
+    available = tcp_value(TCP_AVAILABLE).split()
+    fallback = "cubic" if "cubic" in available else "reno"
+    if enable:
+        target = ("bbr", "fq")
+    elif saved and current[0] == "bbr":
+        target = (fallback if saved[0][0] == "bbr" else saved[0][0], saved[0][1])
+    elif current[0] == "bbr":
+        target = (fallback, current[1])
+    else:
+        target = current
+    if current == target:
+        print("当前已是所选状态，无需修改。")
+        return
+    baseline = saved[0] if saved else current
+    restore = target == baseline
+    action = "撤销 Rkit 配置" if restore else "写入 Rkit 持久化配置"
+    print("影响整台 VPS 的默认设置，不重启服务，不强制替换现有网卡队列。")
+    if not confirm(f"{' + '.join(current)} → {' + '.join(target)}，{action}？"):
+        return
+    if target[0] not in available and target[0] == "bbr":
+        need("modprobe")
+        run(["modprobe", "tcp_bbr"])
+        available = tcp_value(TCP_AVAILABLE).split()
+    if target[0] not in available:
+        raise Failure(f"内核未注册 {target[0]}，未更改默认算法。")
+    if current[1] != "fq" and target[1] == "fq" and shutil.which("modprobe"):
+        # FQ may also be built into the kernel. Verify the actual sysctl below.
+        run(["modprobe", "sch_fq"], check=False)
+    if bbr_values() != current or bbr_saved() != saved:
+        raise Failure("确认期间系统配置已改变，取消操作。")
+    apply_bbr(current, target, baseline)
+    print("已应用默认设置。其他启动配置可能覆盖此设置，重启后可再次查询。")
+    bbr_status()
+
+
+def bbr_menu():
+    while True:
+        print("\n=== BBR 加速管理 ===\n1 查询状态  2 开启原版 BBR + FQ（推荐）  3 关闭 BBR  0 返回")
+        k = prompt("请选择")
+        if k == "0":
+            return
+        try:
+            need("sysctl")
+            if k == "1":
+                bbr_status()
+            elif k in ("2", "3"):
+                set_bbr(k == "2")
+        except (Failure, OSError, UnicodeError) as e:
+            print("BBR 操作未完成，请检查内核支持和系统权限。", e)
+
+
 def main():
     parser=argparse.ArgumentParser(description="Snell / HY2 / VLESS REALITY 独立三协议管理")
     parser.add_argument("--status",action="store_true");parser.add_argument("--apply-hopping",action="store_true")
@@ -1083,10 +1227,11 @@ def main():
             print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
+            elif k=="5":bbr_menu()
             elif k=="4":
                 try:export_menu()
                 except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("导出失败："+str(e))

@@ -17,7 +17,7 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["4","0"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["5","0","4","0"]))
             export=stack.enter_context(patch.object(m,"export_menu"))
             m.main()
             export.assert_called_once()
@@ -188,4 +188,121 @@ class Regression(unittest.TestCase):
                     for q in other:self.assertNotIn(m.service(q),args)
                 m.new_install(p)
                 self.assertEqual(other,{q:state(q) for q in other})
+class BBRTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(patch.object(m, "BBR_FILE", directory/"test.conf"))
+        self.queue = "fq_codel"
+        self.current = "reno"
+        self.available = "reno cubic bbr"
+        self.confirm = stack.enter_context(patch.object(m, "confirm", return_value=True))
+        stack.enter_context(patch.object(m, "need"))
+        self.cli = stack.enter_context(patch.object(m, "run", side_effect=self.command))
+
+    def command(self, args, check=True):
+        if args == ["modprobe", "sch_fq"]:
+            return
+        if args == ["sysctl", "-n", m.QDISC]:
+            return SimpleNamespace(stdout=self.queue)
+        if args[:2] == ["sysctl", "-w"] and args[2].startswith(m.QDISC+"="):
+            self.queue = args[2].split("=")[1]
+            return
+        if args == ["sysctl", "-n", m.TCP_CC]:
+            return SimpleNamespace(stdout=self.current)
+        if args == ["sysctl", "-n", m.TCP_AVAILABLE]:
+            return SimpleNamespace(stdout=self.available)
+        if args[:2] == ["sysctl", "-w"]:
+            self.assertEqual(args[2].split("=")[0], m.TCP_CC)
+            self.current = args[2].split("=")[1]
+            return
+        if args == ["modprobe", "tcp_bbr"]:
+            return
+        self.fail(args)
+
+    def test_read_only(self):
+        with patch.object(m, "prompt", side_effect=["1", "0"]):
+            m.bbr_menu()
+        self.assertTrue(all(c.args[0][:2]==["sysctl","-n"] for c in self.cli.call_args_list))
+        self.assertFalse(m.BBR_FILE.exists())
+
+    def test_restore_non_default(self):
+        m.set_bbr(True)
+        self.assertEqual(m.bbr_saved(), (("reno","fq_codel"), ("bbr","fq")))
+        m.set_bbr(True)
+        m.set_bbr(False)
+        self.assertEqual(self.current, "reno")
+        self.assertFalse(m.BBR_FILE.exists())
+
+        self.assertEqual(self.queue, "fq_codel")
+
+    def test_queue_only_upgrade(self):
+        self.current = "bbr"
+        m.set_bbr(True)
+        self.assertEqual(self.queue, "fq")
+        m.set_bbr(False)
+        self.assertEqual((self.current,self.queue), ("cubic","fq_codel"))
+
+        for enable in (True, False, True):
+            m.set_bbr(enable)
+            self.assertEqual(m.bbr_saved()[0], ("bbr", "fq_codel"))
+            self.assertEqual(self.queue, "fq" if enable else "fq_codel")
+
+    def test_tcp_failure_restores_queue(self):
+        original = self.command
+        def fail(args, **kwargs):
+            if args == ["sysctl","-w",m.TCP_CC+"=bbr"]:
+                raise m.Failure("unsupported")
+            return original(args, **kwargs)
+        self.cli.side_effect = fail
+        with self.assertRaises(m.Failure):
+            m.set_bbr(True)
+        self.assertEqual(self.queue, "fq_codel")
+        self.assertFalse(m.BBR_FILE.exists())
+
+    def test_external_bbr(self):
+        self.queue = "fq"
+        self.current = "bbr"
+        m.set_bbr(False)
+        self.assertEqual(self.current, "cubic")
+        m.set_bbr(True)
+        self.assertEqual(self.current, "bbr")
+        self.assertIsNone(m.bbr_saved())
+
+    def test_cancel_before_module_load(self):
+        self.available = "reno"
+        self.confirm.return_value = False
+        m.set_bbr(True)
+        self.assertEqual(self.current, "reno")
+        self.assertFalse(m.BBR_FILE.exists())
+        self.assertTrue(all(c.args[0][1]=="-n" for c in self.cli.call_args_list))
+
+    def test_missing_bbr(self):
+        self.available = "reno"
+        with self.assertRaises(m.Failure):
+            m.set_bbr(True)
+        self.cli.assert_any_call(["modprobe", "tcp_bbr"])
+        self.assertEqual(self.current, "reno")
+        self.assertFalse(m.BBR_FILE.exists())
+
+    def test_persistence_rollback(self):
+        with patch.object(m, "write", side_effect=PermissionError):
+            with self.assertRaises(PermissionError):
+                m.set_bbr(True)
+        self.assertEqual(self.current, "reno")
+        self.assertIsNone(m.bbr_saved())
+        self.assertEqual(self.queue, "fq_codel")
+
+    def test_external_change(self):
+        m.set_bbr(True)
+        self.current = "cubic"
+        with self.assertRaises(m.Failure):
+            m.set_bbr(False)
+        self.assertEqual(self.current, "cubic")
+        m.BBR_FILE.write_text("external")
+        with self.assertRaises(m.Failure):
+            m.set_bbr(True)
+        self.assertEqual(m.BBR_FILE.read_text(), "external")
+
 if __name__=="__main__":unittest.main()

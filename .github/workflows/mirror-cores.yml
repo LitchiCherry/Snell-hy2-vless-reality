@@ -1,4 +1,4 @@
-name: Validate and mirror pinned sing-box
+name: Validate Rkit and publish verified releases
 on:
   workflow_dispatch:
   push:
@@ -9,13 +9,13 @@ on:
       - tests/**
       - .github/workflows/mirror-cores.yml
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: mirror-sing-box
   cancel-in-progress: false
 jobs:
-  mirror:
-    runs-on: ubuntu-latest
+  validate:
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
@@ -36,8 +36,6 @@ jobs:
           from pathlib import Path
           d=json.loads(Path("assets.lock.json").read_text())
           items=d["assets"]+d["sources"]
-          Path("tag").write_text(d["mirror_tag"])
-          Path("names").write_text("\n".join(a["name"] for a in items)+"\n")
           for a in items:
               name=a["name"]
               subprocess.run(["curl","-fLsS","--retry","3","--max-time","240",a["url"],"-o",name],check=True)
@@ -54,8 +52,48 @@ jobs:
           test -n "$binary"
           "$binary" version
           env -u GH_TOKEN python3 tests/integration.py "$binary"
-          tag="$(cat tag)"
-          mapfile -t names < names
+          python3 -c 'import proxy; proxy.bbr_status()'
+          python3 proxy.py --version
+
+  publish:
+    needs: validate
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Package the exact tested commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/proxy.py?ref=$GITHUB_SHA" | sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          package="Rkit-v$version"
+          mkdir -p "$package/tests"
+          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py tests/test_proxy.py tests/test_firewall.py tests/integration.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" > "$package/$f"
+            test -s "$package/$f"
+          done
+          cp "$package/proxy.py" .
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "$package.tar.gz" "$package"
+          sha256sum proxy.py "$package.tar.gz" > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          cp "$package/assets.lock.json" .
+      - name: Verify mirror and supply missing pinned assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(jq -r .mirror_tag assets.lock.json)"
+          mapfile -t names < <(jq -r '(.assets + .sources)[].name' assets.lock.json)
+          for f in "${names[@]}"; do
+            url="$(jq -r --arg f "$f" '(.assets + .sources)[] | select(.name==$f) | .url' assets.lock.json)"
+            curl -fsSL --retry 3 --max-time 240 "$url" -o "$f"
+          done
+          jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' assets.lock.json | sha256sum -c -
           if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
               --title "Pinned sing-box core 1.14.11" --notes "Unmodified official sing-box binaries (GPL-3.0-or-later), exact upstream source archive, build recipes, and SHA-256 manifest. Only sing-box is used by the v2 manager. Snell v5 QUIC proxy mode is not supported." \
@@ -71,3 +109,16 @@ jobs:
             done
           fi
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets
+      - name: Publish versioned Rkit package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag already exists; leaving it unchanged."
+            exit 0
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Rkit $tag" \
+            --notes "中文三协议管理器。主菜单 5 支持查询、开启原版 BBR + FQ 和关闭恢复。包含 Rkit 快捷命令、节点导出与独立防火墙管理。请下载 proxy.py 或完整管理包并核对 SHA256SUMS。sing-box 核心按架构另行下载。Ubuntu 24.04 CI 覆盖单元测试、BBR 只读查询和本地代理流量，不包含生产 VPS 网络变更测试。" \
+            proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
