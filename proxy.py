@@ -1076,9 +1076,11 @@ def nft_owned_table(name, definition=None):
     tables=run(["nft","list","tables"]).stdout.splitlines()
     present=f"table inet {name}" in tables
     if present:
-        if not receipt.is_file() or receipt.read_text()!=inspect():
+        if not receipt.is_file() or receipt.read_text().splitlines()[0:1]!=[inspect()]:
             raise Failure(f"表 {name} 归属不明或规则已变化，保留并停止操作。")
         if definition:
+            if receipt.read_text().splitlines()[1:]!=[hashlib.sha256(definition.encode()).hexdigest()]:
+                raise Failure("已保存的规则与当前配置不同，请核对后重启该节点。")
             return
         run(["nft","delete","table","inet",name])
     receipt.unlink(missing_ok=True)
@@ -1094,7 +1096,7 @@ def nft_owned_table(name, definition=None):
         if check.returncode:
             raise Failure(f"nft 规则检查失败：{check.stderr[:500]}")
         run(["nft","-f",f])
-    write(receipt,inspect())
+    write(receipt,inspect()+"\n"+hashlib.sha256(definition.encode()).hexdigest())
 
 
 def hopping_rules(m):
@@ -1104,7 +1106,7 @@ def hopping_rules(m):
     if lo>hi or hi-lo>1000 or lo<=port<=hi:
         raise Failure("无效跳跃范围。")
     return (f"table inet shv_hy2 {{ chain prerouting {{ type nat hook prerouting priority dstnat; "
-            f"policy accept; udp dport {lo}-{hi} redirect to :{port}; }} }}\n")
+            f"policy accept; udp dport {lo}-{hi} redirect to :{port}; }}\n}}\n")
 
 
 def apply_hop(remove=False):
@@ -1121,7 +1123,7 @@ def source_table(p,m):
         network=ipaddress.ip_network(cidr)
         family="ip" if network.version==4 else "ip6"
         lines.append(f"{match} {family} saddr {network} return;")
-    lines.append(f"{match} drop; }} }}")
+    lines.append(f"{match} drop; }}\n}}")
     return "\n".join(lines)+"\n"
 
 
