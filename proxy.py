@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.8"
+VERSION = "2.2.9"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -659,7 +659,8 @@ def collect(p,b,version):
         m["mode"]="default"
         m["tfo"]=True
         if version=="6":
-            choice=prompt("模式：1 默认加密；2 unshaped 加密",1)
+            print("1 默认加密\n2 unshaped 加密")
+            choice=prompt("选择加密模式",1)
             if choice not in ("1","2"): raise Failure("不支持明文 unsafe-raw 模式。")
             m["mode"]="unshaped" if choice=="2" else "default"
         else:m["obfs_mode"]="none"
@@ -815,8 +816,7 @@ def delete_ufw_port():
 def firewall_menu():
     while True:
         menu_screen("防火墙管理")
-        print("1 查看 UFW 规则  2 添加 UFW 放行端口  3 删除 UFW 放行端口")
-        print("4 查看端口现状  0 返回上一级")
+        print("1 查看 UFW 规则\n2 添加 UFW 放行端口\n3 删除 UFW 放行端口\n4 查看端口现状\n0 返回上一级")
         choice = prompt("请选择")
         if choice == "0":
             return
@@ -830,7 +830,8 @@ def firewall_menu():
                 if value == "0":
                     continue
                 port = validate_port(value)
-                protocol = prompt("1 TCP  2 UDP  0 返回上一级", "1")
+                print("1 TCP\n2 UDP\n0 返回上一级")
+                protocol = prompt("选择协议", "1")
                 if protocol == "0":
                     continue
                 if protocol not in ("1", "2"):
@@ -1059,7 +1060,7 @@ def modify(p):
     require_upgrade(p)
     m=json.loads(meta(p).read_text());old=m.copy()
     menu_screen(f"{PROTO[p]} · 修改配置")
-    print("1. 修改监听端口\n2. 修改认证凭据\n3. 修改客户端连接地址\n4. 协议专属设置\n5. 客户端来源限制\n0. 返回")
+    print("1. 修改监听端口\n2. 修改认证凭据\n3. 修改客户端连接地址\n4. 协议专属设置\n5. 客户端来源限制\n0. 返回上一级")
     k=prompt("请选择")
     if k=="1":
         n=validate_port(prompt("新端口",m["port"]));free_port(n,exclude=m["port"]);m["port"]=n
@@ -1375,7 +1376,7 @@ def export_menu(p=None):
         return
     while True:
         menu_screen("选择导出节点")
-        print("1 Snell  2 HY2  3 VLESS REALITY  4 全部已管理节点  0 返回上一级")
+        print("1 Snell\n2 HY2\n3 VLESS REALITY\n4 全部已管理节点\n0 返回上一级")
         choice = prompt("选择节点")
         if choice == "0":
             return
@@ -1388,7 +1389,7 @@ def export_menu(p=None):
 def export_format_menu(protocols):
     while True:
         menu_screen("选择导出格式")
-        print("1 Mihomo YAML  2 Loon 文本  3 同时输出  4 分享 URI(HY2/REALITY)  0 返回上一级")
+        print("1 Mihomo YAML\n2 Loon 文本\n3 同时输出\n4 分享 URI（HY2/REALITY）\n0 返回上一级")
         choice = prompt("选择格式","3")
         if choice == "0":
             return
@@ -1616,7 +1617,8 @@ def action(p):
     if not u:raise Failure("未安装。")
     while True:
         menu_screen(f"{PROTO[p]} · 服务与日志")
-        k=prompt("1 启动  2 停止  3 重启  4 状态  5 日志  0 返回上一级")
+        print("1 启动\n2 停止\n3 重启\n4 状态\n5 日志\n0 返回上一级")
+        k=prompt("请选择")
         if k=="0":
             return
         cmd={"1":"start","2":"stop","3":"restart"}
@@ -1673,7 +1675,7 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         menu_screen(PROTO[p])
-        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步节点网络规则  0 返回上一级")
+        print("1 安装\n2 节点配置导出\n3 修改配置\n4 内核更新/切换\n5 服务与日志\n6 备份\n7 恢复\n8 卸载\n9 端口跳跃（HY2）\n10 迁移旧服务\n11 同步节点网络规则\n0 返回上一级")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
@@ -1832,7 +1834,7 @@ def set_bbr(enable):
 def bbr_menu():
     while True:
         menu_screen("BBR 加速管理")
-        print("1 查询状态  2 开启原版 BBR + FQ（推荐）  3 关闭 BBR  0 返回上一级")
+        print("1 查询状态\n2 开启原版 BBR + FQ（推荐）\n3 关闭 BBR\n0 返回上一级")
         k = prompt("请选择")
         if k == "0":
             return

@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-228-validation]
+    branches: [main, rkit-security-220, rkit-229-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "防火墙管理支持查看 UFW 编号规则、添加 TCP 或 UDP 放行、按编号删除放行。选项 4 查看端口现状，显示本机监听及其他防火墙规则。" \
+            --notes "所有编号菜单统一竖排，每个选项独占一行。适用于防火墙、TCP/UDP 选择、协议管理、节点导出、服务与日志及 BBR 等菜单。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
