@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.2"
+VERSION = "2.2.3"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -291,7 +291,7 @@ def stage_binary(p,version,dest):
 
 def version_select(p):
     if p=="snell":
-        v=prompt("Snell 协议版本 (5/6；v5 兼容 v4 TCP，不支持 v5 QUIC)",6)
+        v=prompt("Snell 协议版本 (5/6；v5 兼容 v4 TCP，不支持 v5 QUIC)",5)
         if v not in ("5","6"): raise Failure("无效版本")
         return v
     return "2" if p=="hy2" else "vision"
@@ -443,7 +443,19 @@ def snell_config(m):
     c={"type":"snell","tag":"snell-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],"version":v,"psk":m["password"]}
     if v==6:c["mode"]=m.get("mode","default")
     else:c["obfs_mode"]=m.get("obfs_mode","none")
+    if m.get("tfo"):c["tcp_fast_open"]=True
     return sb_config(c,m)
+def hy2_bandwidth():
+    rates = {}
+    for direction, label in (("up", "上传"), ("down", "下载")):
+        value = prompt(f"客户端{label}带宽 Mbps（回车自动）")
+        if value:
+            if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 100000:
+                raise Failure("带宽请输入 1–100000 的整数。")
+            rates[direction] = int(value)
+    return rates
+
+
 def hy2_config(m,d):
     c={"type":"hysteria2","tag":"hy2-in","listen":m.get("listen","::"),"listen_port":m["port"],
        "users":[{"password":m["password"]}],"tls":{"enabled":True,"certificate_path":str(d/"cert.pem"),"key_path":str(d/"key.pem")}}
@@ -632,15 +644,17 @@ def collect(p,b,version):
     if p=="snell":
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 要求字母数字、下划线或短横线。")
         m["mode"]="default"
+        m["tfo"]=True
         if version=="6":
             choice=prompt("模式：1 默认加密；2 unshaped 加密",1)
             if choice not in ("1","2"): raise Failure("不支持明文 unsafe-raw 模式。")
             m["mode"]="unshaped" if choice=="2" else "default"
         else:m["obfs_mode"]="none"
     elif p=="hy2":
-        m["sni"]="hy2.rkit.invalid"
+        m["sni"]="www.bing.com"
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
         m["hop"]=None
+        m["bandwidth"]=hy2_bandwidth()
     else:
         m["target"]=host(prompt("REALITY 目标站点（不是你的自有域名）","www.debian.org"))
         m["target_port"]=validate_port(prompt("目标 TLS 端口",443));m["sni"]=m["target"]
@@ -1068,11 +1082,14 @@ def mihomo_node(p,m):
     node={"name":node_name(p,m),"type":{"snell":"snell","hy2":"hysteria2","reality":"vless"}[p],
           "server":m["server"],"port":int(m["port"]),"udp":True}
     if p=="snell":
-        v=snell_version(m);node.update(psk=m["password"],version=v)
+        v=snell_version(m);node.update(psk=m["password"],version=v,reuse=True)
+        if m.get("tfo"):node["tfo"]=True
         if v==6:node["mode"]=m.get("mode","default")
         elif m.get("obfs_mode")=="http":node["obfs-opts"]={"mode":"http"}
     elif p=="hy2":
         node.update(password=m["password"],sni=m["sni"],**{"skip-cert-verify":False,"fingerprint":certificate_pin(p)})
+        for direction, rate in m.get("bandwidth", {}).items():
+            node[direction] = f"{rate} Mbps"
         if m.get("obfs"):node.update(obfs="salamander",**{"obfs-password":m["obfs"]})
         if m.get("hop"):node.update(ports=f"{m['hop'][0]}-{m['hop'][1]}",**{"hop-interval":30})
     else:
@@ -1107,18 +1124,20 @@ def loon_node(p,m):
     if p=="snell":
         v=snell_version(m)
         if v==6:raise Failure("Loon 官方单节点文档仅支持 Snell V4/V5。V6 请改用支持 V6 的 Mihomo，或单独切换 Snell 至 V5。")
-        fields=["Snell",*common,loon_quote(m["password"]),f"version={v}"]
+        fields=["OpenSnell",*common,loon_quote(m["password"]),f"version={v}"]
         if m.get("obfs_mode")=="http":fields.append("obfs=http")
     elif p=="hy2":
         fields=["Hysteria2",*common,loon_quote(m["password"]),f"sni={m['sni']}",
                 "skip-cert-verify=false","tls-cert-sha256="+certificate_pin(p)]
+        if m.get("bandwidth",{}).get("down"):
+            fields.append(f'download-bandwidth={m["bandwidth"]["down"]}')
         if m.get("obfs"):fields.append("salamander-password="+loon_quote(m["obfs"]))
         if m.get("hop"):fields.extend([f'server-ports="{m["hop"][0]}:{m["hop"][1]}"',"hop-interval=30"])
     else:
         fields=["VLESS",*common,loon_quote(m["uuid"]),"transport=tcp","flow=xtls-rprx-vision",
                 "public-key="+loon_quote(m["public"]),"short-id="+m["shortid"],"over-tls=true",
                 "sni="+m["sni"],"tls-profile=chrome"]
-    return node_name(p,m)+" = "+",".join(fields+["udp=true","block-quic=false"])
+    return node_name(p,m)+" = "+",".join(fields+["udp=true","block-quic=true"])
 
 def share_uri(p,m):
     h=m["server"];port=m["port"];qp=urllib.parse.urlencode
@@ -1340,6 +1359,18 @@ def uninstall(p):
     unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"])
     shutil.rmtree(cfgdir(p));shutil.rmtree(bindir(p))
     print("已卸载；备份保留："+str(b))
+
+def cleanup_menu():
+    nodes=[p for p in PROTO if owned(p)]
+    if not nodes:
+        print("没有可清理的 Rkit 节点。")
+        return
+    for index, p in enumerate(nodes, 1):
+        print(index, PROTO[p])
+    choice=int(prompt("选择要清理的节点（0 返回）","0"))
+    if 1 <= choice <= len(nodes):
+        uninstall(nodes[choice-1])
+
 
 def status():
     for p in PROTO:
@@ -1588,14 +1619,16 @@ def main():
             print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
             elif k=="5":bbr_menu()
-            elif k=="4":
-                try:export_menu()
-                except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("导出失败："+str(e))
+            elif k in ("4","6"):
+                try:
+                    if k=="4":export_menu()
+                    else:cleanup_menu()
+                except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("操作失败："+str(e))
 if __name__=="__main__":
     try:main()
     except (Failure,ValueError,OSError) as e:print("未完成："+str(e),file=sys.stderr);sys.exit(1)

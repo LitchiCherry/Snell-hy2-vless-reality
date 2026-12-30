@@ -141,7 +141,7 @@ class Regression(unittest.TestCase):
         v5=m.mihomo_node("snell",base)
         self.assertEqual(v5["version"],5);self.assertNotIn("mode",v5)
         line=m.loon_node("snell",base)
-        self.assertIn('Snell,[2001:db8::1],12345,"test,password123",version=5',line)
+        self.assertIn('OpenSnell,[2001:db8::1],12345,"test,password123",version=5',line)
         v6=dict(base,version="6")
         self.assertEqual("unshaped",m.mihomo_node("snell",v6)["mode"])
         with self.assertRaises(m.Failure):m.loon_node("snell",v6)
@@ -308,9 +308,10 @@ class ServerAddressTests(unittest.TestCase):
     def test_hy2_v6(self):
         self.route.side_effect=[None,"2606:4700:4700::1111"]
         with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",return_value=[]),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",side_effect=[True,False]):
-            info=m.collect("hy2",None,"2")
+            with patch.object(m,"hy2_bandwidth",return_value={}):
+                info=m.collect("hy2",None,"2")
         self.assertEqual(info["listen"],"::")
-        self.assertEqual(info["sni"],"hy2.rkit.invalid")
+        self.assertEqual(info["sni"],"www.bing.com")
         self.assertEqual(info["server"],"2606:4700:4700::1111")
         self.run.assert_not_called()
 

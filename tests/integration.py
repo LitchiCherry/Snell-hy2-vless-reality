@@ -1,5 +1,5 @@
 """Real loopback proxy traffic tests with the pinned Rkit build of sing-box.
-No root, systemd, firewall edits, external hosts or Internet required.
+The default suite uses loopback. --hopping adds isolated network namespace traffic.
 """
 import contextlib
 import http.server
@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import uuid
+from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location("manager",Path(__file__).resolve().parents[1]/"proxy.py")
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -32,8 +33,8 @@ def readn(sock,n):
         if not extra:raise RuntimeError("Unexpected EOF")
         buf+=extra
     return buf
-def via_socks(local,target):
-    with socket.create_connection(("127.0.0.1",local),timeout=6) as s:
+def via_socks(local,target,address="127.0.0.1"):
+    with socket.create_connection((address,local),timeout=6) as s:
         s.sendall(b"\x05\x01\x00");assert readn(s,2)==b"\x05\x00"
         s.sendall(b"\x05\x01\x00\x01"+socket.inet_aton("127.0.0.1")+target.to_bytes(2,"big"))
         res=readn(s,4);assert res[1]==0,res
@@ -47,11 +48,33 @@ def via_socks(local,target):
             if not b:break
             response+=b
         assert b"shv-local-integration-ok" in response,response
-def launch(d,label,data):
+def via_socks_udp(local):
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as echo, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
+        echo.bind(("127.0.0.1",0))
+        echo.settimeout(6)
+        udp.settimeout(6)
+        with socket.create_connection(("127.0.0.1",local),timeout=6) as ctrl:
+            ctrl.sendall(b"\x05\x01\x00")
+            assert readn(ctrl,2)==b"\x05\x00"
+            ctrl.sendall(b"\x05\x03\x00\x01"+b"\x00"*6)
+            assert readn(ctrl,4)==b"\x05\x00\x00\x01"
+            relay_ip=socket.inet_ntoa(readn(ctrl,4))
+            relay_port=int.from_bytes(readn(ctrl,2),"big")
+            frame=b"\x00\x00\x00\x01"+socket.inet_aton("127.0.0.1")+echo.getsockname()[1].to_bytes(2,"big")
+            udp.sendto(frame+b"rkit-udp",("127.0.0.1" if relay_ip=="0.0.0.0" else relay_ip,relay_port))
+            data, peer=echo.recvfrom(2048)
+            assert data==b"rkit-udp"
+            echo.sendto(b"rkit-reply",peer)
+            payload,_=udp.recvfrom(2048)
+            assert payload==frame+b"rkit-reply"
+
+
+def launch(d,label,data,prefix=()):
+
     f=d/(label+".json");f.write_text(m.jd(data))
     log=d/(label+".log")
     with log.open("wb") as w:
-        p=subprocess.Popen([str(core),"run","-c",str(f)],stdout=w,stderr=w)
+        p=subprocess.Popen([*prefix,str(core),"run","-c",str(f)],stdout=w,stderr=w)
     time.sleep(0.4)
     if p.poll() is not None:raise RuntimeError(label+" "+log.read_text())
     return p
@@ -62,11 +85,12 @@ def stop(p):
         except subprocess.TimeoutExpired:p.kill();p.wait()
 def main():
     with tempfile.TemporaryDirectory() as t:
-        d=Path(t);m.make_cert(d,"localhost")
+        d=Path(t);m.make_cert(d,"www.bing.com")
+        (d/"target").mkdir();m.make_cert(d/"target","localhost")
         # REALITY target: local TLS 1.3 server, not a third-party website.
         target=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
         ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);ctx.minimum_version=ssl.TLSVersion.TLSv1_3
-        ctx.set_alpn_protocols(["h2","http/1.1"]);ctx.load_cert_chain(d/"cert.pem",d/"key.pem")
+        ctx.set_alpn_protocols(["h2","http/1.1"]);ctx.load_cert_chain(d/"target/cert.pem",d/"target/key.pem")
         target.socket=ctx.wrap_socket(target.socket,server_side=True)
         threading.Thread(target=target.serve_forever,daemon=True).start()
         echo=http.server.ThreadingHTTPServer(("127.0.0.1",0),Handler)
@@ -83,17 +107,19 @@ def main():
         for proto in m.PROTO:
             mp[proto]=dict(port=port(socket.SOCK_DGRAM if proto=="hy2" else socket.SOCK_STREAM),
               listen="127.0.0.1",version={"snell":"5","hy2":"2","reality":"vision"}[proto],
-              password="test-password-123456",mode="default",obfs="obfs-password-123456",uuid=str(uuid.uuid4()),
+              password="test-password-123456",mode="default",tfo=True,obfs="obfs-password-123456",uuid=str(uuid.uuid4()),
               target="127.0.0.1",target_port=target.server_port,sni="localhost",private=private,public=public,shortid="1234567890abcdef",local=port())
         def start_pair(proto):
             x=mp[proto];inbound=m.snell_config(x) if proto=="snell" else m.hy2_config(x,d) if proto=="hy2" else m.reality_config(x)
             # This isolated fixture alone permits the local HTTP echo endpoint.
             inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo.server_port],"action":"route","outbound":"direct"})
+            if proto=="snell":
+                inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"network":"udp","action":"route","outbound":"direct"})
             outbound={"server":"127.0.0.1","server_port":x["port"],"tag":"proxy"}
             if proto=="snell":
                 v=int(x["version"]);outbound.update(type="snell",version=4 if v==5 else v,psk=x["password"])
                 if v==6:outbound["mode"]=x["mode"]
-            elif proto=="hy2":outbound.update(type="hysteria2",password=x["password"],obfs={"type":"salamander","password":x["obfs"]},tls={"enabled":True,"server_name":"localhost","certificate_path":str(d/"cert.pem")})
+            elif proto=="hy2":outbound.update(type="hysteria2",password=x["password"],obfs={"type":"salamander","password":x["obfs"]},tls={"enabled":True,"server_name":"www.bing.com","certificate_path":str(d/"cert.pem")})
             else:outbound.update(type="vless",uuid=x["uuid"],flow="xtls-rprx-vision",tls={"enabled":True,"server_name":"localhost","utls":{"enabled":True,"fingerprint":"chrome"},"reality":{"enabled":True,"public_key":x["public"],"short_id":x["shortid"]}})
             ps[proto]=launch(d,proto+"-server",inbound)
             cs[proto]=launch(d,proto+"-client",{"log":{"level":"warn"},"inbounds":[{"type":"socks","listen":"127.0.0.1","listen_port":x["local"]}],"outbounds":[outbound],"route":{"final":"proxy"}})
@@ -105,6 +131,10 @@ def main():
         try:
             for p in m.PROTO:start_pair(p)
             check(m.PROTO)
+            via_socks_udp(mp["snell"]["local"])
+            print("PASS: Snell V5 server forwarded UDP over its TCP transport")
+            if "--hopping" in sys.argv:
+                test_hopping(d,mp["hy2"],echo.server_port)
             for proto in m.PROTO:
                 try:via_socks(mp[proto]["local"],denied.server_port)
                 except (OSError,AssertionError,EOFError,RuntimeError):pass
@@ -133,4 +163,51 @@ def main():
         finally:
             for p in list(cs.values())+list(ps.values()):stop(p)
             denied.shutdown();echo.shutdown();target.shutdown()
+def test_hopping(d, source, echo_port):
+    # Run only on a dedicated CI VM. The namespace sends traffic through
+    # the same nftables PREROUTING chain used on a VPS.
+    def command(*args):
+        subprocess.run(args,check=True)
+    namespace="rkit-hy2-test"
+    command("ip","netns","add",namespace)
+    server=client=None
+    try:
+        command("ip","link","add","rkit-hy-host","type","veth","peer","name","rkit-hy-peer","netns",namespace)
+        command("ip","addr","add","198.18.0.1/30","dev","rkit-hy-host")
+        command("ip","link","set","rkit-hy-host","up")
+        prefix=("ip","netns","exec",namespace)
+        command(*prefix,"ip","addr","add","198.18.0.2/30","dev","rkit-hy-peer")
+        command(*prefix,"ip","link","set","rkit-hy-peer","up")
+        command(*prefix,"ip","link","set","lo","up")
+        x=dict(source,listen="198.18.0.1",server="198.18.0.1",sni="www.bing.com",
+               port=39180,hop=[39181,39182])
+        config=m.hy2_config(x,d)
+        config["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo_port],"action":"route","outbound":"direct"})
+        m.ROOT=d
+        m.write(m.meta("hy2"),m.jd(x))
+        m.apply_hop()
+        server=launch(d,"hy2-hop-server",config)
+        pin=m.fingerprint(d/"cert.pem").replace(":","").lower()
+        with patch.object(m,"certificate_pin",return_value=pin):
+            exported=m.mihomo_node("hy2",x)
+        assert exported["fingerprint"]==pin and not exported["skip-cert-verify"]
+        low,high=map(int,exported["ports"].split("-"))
+        for hop_port in (low,high):
+            outbound={"type":"hysteria2","server":exported["server"],"server_port":hop_port,
+                      "password":exported["password"],"obfs":{"type":"salamander","password":exported["obfs-password"]},
+                      "tls":{"enabled":True,"server_name":exported["sni"],"certificate_path":str(d/"cert.pem")}}
+            data={"inbounds":[{"type":"socks","listen":"198.18.0.2","listen_port":39183}],
+                  "outbounds":[outbound]}
+            client=launch(d,"hy2-hop-client",data,prefix)
+            via_socks(39183,echo_port,"198.18.0.2")
+            stop(client)
+            client=None
+        print("PASS: exported HY2 range endpoints traversed nftables to the pinned-certificate server")
+    finally:
+        if client:stop(client)
+        if server:stop(server)
+        try:m.apply_hop(remove=True)
+        finally:command("ip","netns","delete",namespace)
+
+
 if __name__=="__main__":main()
