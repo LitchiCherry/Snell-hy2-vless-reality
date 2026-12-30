@@ -2,17 +2,17 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.3** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.4** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 服务器地址识别
 
 新建节点时优先读取 SSH 连接的服务器端公网 IP，再查本机路由选用的公网源地址。仅检测到非公网路由时，若安装了 curl，会通过 HTTPS 向 ipify 查询出口 IP，不发送节点凭据。设置环境变量 RKIT_NO_IP_LOOKUP=1 可跳过外部查询。检测成功时显示公网 IP，回车确认，失败时按回车重新检测或输入服务器公网 IP、域名。新装 HY2 使用 www.bing.com 作为自签证书名称和 SNI。已有节点保留原证书和名称。
 
-出口 IP 可能与入站地址不同，特别是 NAT、多网卡和端口映射环境。可用协议子菜单「3 修改 → 3 客户端连接地址」更正。已有节点和域名不会自动覆盖。设备来源 IP/CIDR 是独立的访问限制，留空时重新询问，输入 all 才允许任意来源。
+出口 IP 可能与入站地址不同，特别是 NAT、多网卡和端口映射环境。可用协议子菜单「3 修改 → 3 客户端连接地址」更正。已有节点和域名不会自动覆盖。
 
 ## 从旧版升级
 
-**请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，逐个进入已托管协议的 **4 更新核心**，选择原协议版本并填写允许来源。每次只重启当前节点，确认可用后再升级下一个。旧服务在升级前仍按原权限运行。
+**请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，逐个进入已托管协议的 **4 更新核心**，选择原协议版本。每次只重启当前节点，确认可用后再升级下一个。旧服务在升级前仍按原权限运行。
 
 外部 Snell 可继续独立使用。选择 10 迁移时需要手动提供旧协议版本，Rkit 不执行旧程序探测版本。不会自动迁移或替换外部服务。
 
@@ -20,7 +20,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.3 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.3)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.4 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.4)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -29,9 +29,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.3
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.4
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo 'afbf2ccc6fd8790f62e98e95777713a7956bac9c0c321788ad58ec8069a3a54d  proxy.py' | sha256sum -c -
+  echo '2e43405cc4b7f45a4df64c12d2bcddea6649204c887343ed05482df15ba6d6eb  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -56,6 +56,7 @@ Rkit
 | 4 节点配置导出 | — | 选择单个节点或全部托管节点，输出客户端配置 |
 | 5 BBR 加速管理 | — | 查看、开启或关闭系统默认 TCP BBR |
 | 6 清理 Rkit 节点 | — | 选择托管节点卸载并保留备份 |
+| 7 已开放端口查询 | — | 只读查看本机监听、UFW、firewalld、nftables 和 iptables 规则 |
 | 0 退出 | — | 退出菜单，已运行的服务保持运行 |
 
 每个协议可托管一个节点。请选择互不冲突的端口，脚本也会检查已停止节点的预留端口和 HY2 跳跃范围。
@@ -87,11 +88,11 @@ BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件
 
 导出结果含连接凭据，请勿公开截图或粘贴到 Issue。HY2 请保留证书指纹和 SNI，REALITY 客户端只需要公钥。
 
-HY2 安装可选填客户端上下行带宽，留空使用自动拥塞控制。Loon 导出下载带宽，Mihomo 导出已配置的上下行带宽。证书指纹与实际服务器证书匹配。
+HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 ## 防火墙与云安全组
 
-安装、迁移或首次升级时，填写客户端来源 IP 或 CIDR，多个地址用英文逗号分隔。可通过 **3 修改 → 5 客户端来源限制** 调整。只有明确输入 all 才取消来源限制。地址变化可能导致连接中断。
+新装节点默认允许所有来源，仍要求节点认证。迁移、升级和恢复会沿用已有的来源设置。可通过 **3 修改 → 5 客户端来源限制** 填写 IP 或 CIDR，多个地址用英文逗号分隔，输入 all 可取消限制。
 
 来源限制由独立 nftables 输入链和 sing-box 路由共同执行。系统防火墙中的放行项仍按端口添加，请同时在云安全组限制来源。代理出站默认拒绝私网、回环、链路本地和常见云元数据地址。此策略可能影响访问自建内网服务。
 

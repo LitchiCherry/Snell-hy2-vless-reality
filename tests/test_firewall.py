@@ -124,6 +124,20 @@ class Firewall(unittest.TestCase):
         self.assertIn("ip6 saddr",rules)
         self.assertIn("udp dport 12345 drop",rules)
 
+    def test_port_query_uses_read_only_commands(self):
+        with patch.object(m.shutil,"which",return_value=True), patch.object(
+            m,"run",side_effect=[result("listener"),result("allow"),result("",1),
+                                 result("zones"),result("nft rule"),result("ipv4"),result("ipv6")]
+        ) as run, patch("builtins.print") as output:
+            m.port_query()
+        self.assertEqual([c.args[0] for c in run.call_args_list],[
+            ["ss","-lntu"],["ufw","status","verbose"],
+            ["firewall-cmd","--get-active-zones"],["firewall-cmd","--list-all-zones"],
+            ["nft","-nn","list","ruleset"],["iptables","-w","5","-S"],
+            ["ip6tables","-w","5","-S"]])
+        output.assert_any_call("查询失败（退出码 1）。")
+        output.assert_any_call("ipv6")
+
     def test_detection(self):
         with patch.object(m.shutil,"which",return_value=True),patch.object(m,"is_active",return_value=True),patch.object(m,"run") as run:
             run.return_value=result("Status: active\n")

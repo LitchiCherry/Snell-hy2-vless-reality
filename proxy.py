@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.3"
+VERSION = "2.2.4"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -445,17 +445,6 @@ def snell_config(m):
     else:c["obfs_mode"]=m.get("obfs_mode","none")
     if m.get("tfo"):c["tcp_fast_open"]=True
     return sb_config(c,m)
-def hy2_bandwidth():
-    rates = {}
-    for direction, label in (("up", "上传"), ("down", "下载")):
-        value = prompt(f"客户端{label}带宽 Mbps（回车自动）")
-        if value:
-            if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 100000:
-                raise Failure("带宽请输入 1–100000 的整数。")
-            rates[direction] = int(value)
-    return rates
-
-
 def hy2_config(m,d):
     c={"type":"hysteria2","tag":"hy2-in","listen":m.get("listen","::"),"listen_port":m["port"],
        "users":[{"password":m["password"]}],"tls":{"enabled":True,"certificate_path":str(d/"cert.pem"),"key_path":str(d/"key.pem")}}
@@ -613,7 +602,7 @@ def snapshot_meta(p,d):
 
 def restore_snapshot(p,d,was_active=True):
     m=snapshot_meta(p,d)
-    if "clients" not in m:m["clients"]=client_networks()
+    m.setdefault("clients",[])
     m["core_version"]=CORE_VERSION
     with tempfile.TemporaryDirectory() as t:
         staged=Path(t)/"sing-box"
@@ -639,7 +628,7 @@ def collect(p,b,version):
         m["listen"]="::"
     elif p=="hy2" and re.fullmatch(r"[0-9.]+",m["server"]):
         m["listen"]="0.0.0.0"
-    m["clients"]=client_networks()
+    m.setdefault("clients",[])
     if p in ("snell","hy2"): m["password"]=secret_input("认证密码")
     if p=="snell":
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 要求字母数字、下划线或短横线。")
@@ -654,7 +643,6 @@ def collect(p,b,version):
         m["sni"]="www.bing.com"
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
         m["hop"]=None
-        m["bandwidth"]=hy2_bandwidth()
     else:
         m["target"]=host(prompt("REALITY 目标站点（不是你的自有域名）","www.debian.org"))
         m["target_port"]=validate_port(prompt("目标 TLS 端口",443));m["sni"]=m["target"]
@@ -671,6 +659,38 @@ def install_shortcut():
             return
     copy(source,SHORTCUT,0o755)
     print(f"管理脚本已安装到 {SHORTCUT}，以后输入 Rkit 即可打开菜单。")
+
+def port_query():
+    """Show live listeners and firewall configuration without modifying either."""
+    queries = [
+        ("本机监听端口", ["ss", "-lntu"]),
+        ("UFW", ["ufw", "status", "verbose"]),
+        ("firewalld 活动区域", ["firewall-cmd", "--get-active-zones"]),
+        ("firewalld 运行时规则", ["firewall-cmd", "--list-all-zones"]),
+        ("nftables", ["nft", "-nn", "list", "ruleset"]),
+        ("iptables IPv4", ["iptables", "-w", "5", "-S"]),
+        ("iptables IPv6", ["ip6tables", "-w", "5", "-S"]),
+    ]
+    print("监听端口及防火墙规则。本查询无法判断云安全组或公网连通性。")
+    has_firewall_tool = False
+    for label, command in queries:
+        if not shutil.which(command[0]):
+            continue
+        if command[0] != "ss":
+            has_firewall_tool = True
+        print(f"\n=== {label} ===")
+        try:
+            result = run(command, check=False, timeout=10)
+            if result.returncode:
+                print(f"查询失败（退出码 {result.returncode}）。")
+            else:
+                print(result.stdout.rstrip() or "无输出。")
+        except Failure as exc:
+            print(exc)
+    if not has_firewall_tool:
+        print("未找到受支持的防火墙查询命令。")
+    print("\n请结合规则顺序、来源限制和默认策略判断。多个工具可能显示同一套规则。")
+
 
 def firewall_targets():
     """Select one manager. Never enable a firewall or reload its ruleset."""
@@ -923,7 +943,7 @@ def update(p):
     for item in (meta(p),unitpath(p),binary(p)):
         trusted_path(item)
     m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
-    if "clients" not in m:m["clients"]=client_networks()
+    m.setdefault("clients",[])
     if p=="hy2" and m.get("hop") and "service-helper.py" not in unitpath(p).read_text():
         raise Failure("旧版 HY2 跳跃表无法自动确认归属，请先核对并用旧版关闭跳跃。")
     if m.get("clients"):need("nft")
@@ -1014,7 +1034,7 @@ def migrate(p):
     # Existing old port is intentionally reused. Stopped external services are not
     # allowed to overwrite a port now reserved or occupied by another service.
     if not m.get("server"):m["server"]=server_address((6,) if ":" in m.get("listen","") else (4,))
-    m["clients"]=client_networks()
+    m.setdefault("clients",[])
     active=is_active(u)
     if not active:
         if any(port==m["port"] for _,port in listening()):raise Failure("旧端口正在被其他服务占用。")
@@ -1088,8 +1108,6 @@ def mihomo_node(p,m):
         elif m.get("obfs_mode")=="http":node["obfs-opts"]={"mode":"http"}
     elif p=="hy2":
         node.update(password=m["password"],sni=m["sni"],**{"skip-cert-verify":False,"fingerprint":certificate_pin(p)})
-        for direction, rate in m.get("bandwidth", {}).items():
-            node[direction] = f"{rate} Mbps"
         if m.get("obfs"):node.update(obfs="salamander",**{"obfs-password":m["obfs"]})
         if m.get("hop"):node.update(ports=f"{m['hop'][0]}-{m['hop'][1]}",**{"hop-interval":30})
     else:
@@ -1129,8 +1147,6 @@ def loon_node(p,m):
     elif p=="hy2":
         fields=["Hysteria2",*common,loon_quote(m["password"]),f"sni={m['sni']}",
                 "skip-cert-verify=false","tls-cert-sha256="+certificate_pin(p)]
-        if m.get("bandwidth",{}).get("down"):
-            fields.append(f'download-bandwidth={m["bandwidth"]["down"]}')
         if m.get("obfs"):fields.append("salamander-password="+loon_quote(m["obfs"]))
         if m.get("hop"):fields.extend([f'server-ports="{m["hop"][0]}:{m["hop"][1]}"',"hop-interval=30"])
     else:
@@ -1619,11 +1635,12 @@ def main():
             print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
         while True:
             print("\n====== SHV Proxy "+VERSION+" ======");status()
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 已开放端口查询\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
             elif k=="5":bbr_menu()
+            elif k=="7":port_query()
             elif k in ("4","6"):
                 try:
                     if k=="4":export_menu()

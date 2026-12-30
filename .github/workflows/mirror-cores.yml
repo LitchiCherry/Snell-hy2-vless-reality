@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-223-validation]
+    branches: [main, rkit-security-220, rkit-224-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "HY2 www.bing.com 自签证书及指纹、跳跃端口与带宽导出、Snell V5 UDP 和 REALITY Vision 流量验证、托管节点清理。独立低权限服务、入站来源限制、私网与元数据访问限制、备份校验、停服清理和凭据隐藏。核心为 sing-box 1.14.12-rkit.1 定制构建。已有节点请逐个选择 4 升级。升级前先核对旧 HY2 跳跃规则。旧备份保留但不能直接恢复。请按 README 核对脚本固定摘要。" \
+            --notes "移除 HY2 带宽设置与导出字段。三个协议新装默认允许任意来源，节点认证和已有访问限制继续生效。主菜单 7 支持只读查询本机监听和 UFW、firewalld、nftables、iptables/ip6tables 规则。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
