@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.10"
+VERSION = "2.2.11"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -208,26 +208,41 @@ def configured_port(p):
     except (OSError, ValueError, KeyError): return None
 
 def free_port(n, exclude=None, ignore_hop=False, used_ports=None):
-    if n == exclude: return
-    if any(port==n for _,port in (listening() if used_ports is None else used_ports)):
-        raise Failure(f"端口 {n} 已被 TCP/UDP 服务占用。")
-    for p in PROTO:
-        if configured_port(p)==n: raise Failure(f"端口 {n} 已分配给 {PROTO[p]}（即使已停止）。")
-    for legacy in ("snell","hy2","reality"):
-        e=ext(legacy)
-        if not e: continue
-        _,c,_=e
+    if n != exclude:
+        check_port_range(n, n, ignore_hop=ignore_hop, used_ports=used_ports)
+
+
+def check_port_range(lo, hi, *, ignore_hop=False, used_ports=None):
+    for _, port in sorted(listening() if used_ports is None else used_ports):
+        if lo <= port <= hi:
+            raise Failure(f"端口 {port} 已被 TCP/UDP 服务占用。")
+    for protocol in PROTO:
+        port = configured_port(protocol)
+        if port is not None and lo <= port <= hi:
+            raise Failure(f"端口 {port} 已分配给 {PROTO[protocol]}（即使已停止）。")
+        external = ext(protocol)
+        if not external:
+            continue
+        _, config, _ = external
         try:
-            if c.is_file(): ts=c.read_text()
-            elif c.is_dir(): ts="\n".join(f.read_text() for f in c.glob("*.json") if f.stat().st_size<2_000_000)
-            else: continue
-            if re.search(r'(?im)(?:^\s*listen\s*[:=]\s*[^\r\n]*:|"port"\s*:\s*|^\s*port\s*:\s*)'+str(n)+r'\b',ts):
-                raise Failure(f"端口 {n} 出现在已有 {PROTO[legacy]} 配置中。")
-        except OSError: pass
-    # Prevent overlap with configured HY2 hopping range.
-    if ownership("hy2") and not ignore_hop:
-        h=json.loads(meta("hy2").read_text()).get("hop")
-        if h and h[0]<=n<=h[1]: raise Failure("端口与本脚本 HY2 跳跃范围重叠。")
+            if config.is_file():
+                text = config.read_text()
+            elif config.is_dir():
+                text = "\n".join(f.read_text() for f in config.glob("*.json") if f.stat().st_size < 2_000_000)
+            else:
+                continue
+        except OSError:
+            continue
+        pattern = r'(?im)(?:^\s*listen\s*[:=]\s*[^\r\n]*:|"port"\s*:\s*|^\s*port\s*[:=]\s*)(\d{1,5})\b'
+        for match in re.finditer(pattern, text):
+            port = int(match[1])
+            if lo <= port <= hi:
+                raise Failure(f"端口 {port} 出现在已有 {PROTO[protocol]} 配置中。")
+    if not ignore_hop and ownership("hy2"):
+        hopping = read_meta("hy2").get("hop")
+        if hopping and lo <= hopping[1] and hi >= hopping[0]:
+            raise Failure("端口与本脚本 HY2 跳跃范围重叠。")
+
 
 def choose_port(default=None):
     if default is None:
@@ -667,8 +682,7 @@ def collect(p,b,version):
     elif p=="hy2":
         m["sni"]="www.bing.com"
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
-        first = prompt("UDP 跳跃起始端口（回车跳过）")
-        m["hop"] = read_hopping_range(m, first) if first else None
+        m["hop"] = read_hopping_range(m, installing=True)
         if m["hop"]:
             m["hop_owned"] = True
     else:
@@ -1465,7 +1479,7 @@ def hopping_rules(m):
     if not m.get("hop"):return None
     lo,hi=map(validate_port,m["hop"])
     port=validate_port(m["port"])
-    if lo>hi or hi-lo>1000 or lo<=port<=hi:
+    if lo>hi or lo<=port<=hi:
         raise Failure("无效跳跃范围。")
     return (f"table inet shv_hy2 {{ chain prerouting {{ type nat hook prerouting priority dstnat; "
             f"policy accept; udp dport {lo}-{hi} redirect to :{port}; }}\n}}\n")
@@ -1509,21 +1523,33 @@ def network_hook(p,up):
             raise
 
 
-def read_hopping_range(node, first):
-    lo = validate_port(first)
-    hi = validate_port(prompt("UDP 跳跃结束端口"))
-    if lo > hi or hi - lo > 1000:
-        raise Failure("端口区间错误或跨度超过 1000。")
-    if lo <= node["port"] <= hi:
-        raise Failure("跳跃范围不能包含主端口。")
-    need("nft")
-    used_ports = listening()
-    for port in range(lo, hi + 1):
-        free_port(port, ignore_hop=True, used_ports=used_ports)
-    table = run(["nft", "list", "table", "inet", "shv_hy2"], check=False)
-    if table.returncode == 0 and not node.get("hop_owned"):
-        raise Failure("存在同名 nft 表，不覆盖。")
-    return [lo, hi]
+def read_hopping_range(node, installing=False):
+    hint = "回车跳过" if installing else "0 取消本次修改"
+    while True:
+        first = prompt(f"UDP 跳跃起始端口（{hint}）")
+        if (installing and not first) or first == "0":
+            return None
+        try:
+            lo = validate_port(first)
+            hi = validate_port(prompt("UDP 跳跃结束端口"))
+            if hi < lo:
+                raise Failure("结束端口不能小于起始端口。")
+            if lo <= node["port"] <= hi:
+                raise Failure("跳跃范围不能包含主端口。")
+        except Failure as exc:
+            print(f"{exc} 请重新输入跳跃范围。")
+            continue
+        need("nft")
+        used_ports = listening()
+        try:
+            check_port_range(lo, hi, ignore_hop=True, used_ports=used_ports)
+        except Failure as exc:
+            print(f"{exc} 请重新输入跳跃范围。")
+            continue
+        table = run(["nft", "list", "table", "inet", "shv_hy2"], check=False)
+        if table.returncode == 0 and not node.get("hop_owned"):
+            raise Failure("存在同名 nft 表，不覆盖。")
+        return [lo, hi]
 
 
 def set_hopping():
@@ -1532,7 +1558,10 @@ def set_hopping():
     require_upgrade(p)
     m = read_meta(p)
     if confirm("开启 HY2 端口跳跃？"):
-        m["hop"] = read_hopping_range(m, prompt("UDP 跳跃起始端口"))
+        selected = read_hopping_range(m)
+        if selected is None:
+            return
+        m["hop"] = selected
         m["hop_owned"] = True
     elif m.get("hop"):m["hop"]=None
     else:return
@@ -1675,9 +1704,10 @@ def restore_menu(p):
     d=choices[k-1];data=snapshot_meta(p,d)
     free_port(data["port"],exclude=configured_port(p),ignore_hop=(p=="hy2"))
     if p=="hy2" and data.get("hop"):
-        lo,hi=data["hop"];used=listening()
-        if lo>hi or hi-lo>1000 or lo<=data["port"]<=hi:raise Failure("备份跳跃范围无效。")
-        for n in range(lo,hi+1):free_port(n,ignore_hop=True,used_ports=used)
+        lo, hi = map(validate_port, data["hop"])
+        if lo > hi or lo <= validate_port(data["port"]) <= hi:
+            raise Failure("备份跳跃范围无效。")
+        check_port_range(lo, hi, ignore_hop=True)
     if not confirm("恢复所选备份并仅替换当前协议？"):return
     if installed:require_upgrade(p)
     undo=save_snapshot(p) if installed else None;was=is_active(service(p)) if installed else True

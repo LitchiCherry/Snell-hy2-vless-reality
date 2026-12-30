@@ -184,7 +184,7 @@ class Regression(unittest.TestCase):
             m,"confirm",return_value=False
         ), patch.object(m,"prompt",side_effect=["38400","38405"]), patch.object(m,"need"), patch.object(
             m,"listening",return_value=set()
-        ), patch.object(m,"free_port") as free, patch.object(
+        ), patch.object(m,"check_port_range") as free, patch.object(
             m,"run",return_value=SimpleNamespace(returncode=1)
         ), patch.object(m,"certificate_pin",return_value="a"*64):
             node=m.collect("hy2",None,"2")
@@ -192,14 +192,40 @@ class Regression(unittest.TestCase):
             self.assertIn("udp dport 38400-38405 redirect to :443",m.hopping_rules(node))
             self.assertEqual(m.mihomo_node("hy2",node)["ports"],"38400-38405")
             self.assertIn('server-ports="38400:38405"',m.loon_node("hy2",node))
-            self.assertEqual([call.args[0] for call in free.call_args_list],list(range(38400,38406)))
+            free.assert_called_once_with(38400,38405,ignore_hop=True,used_ports=set())
+
+    def test_hy2_invalid_range_retries_and_keeps_install_inputs(self):
+        with patch.object(m,"choose_port",return_value=443) as port, patch.object(
+            m,"server_address",return_value="8.8.8.8"
+        ) as server, patch.object(m,"secret_input",return_value="test-password") as password, patch.object(
+            m,"confirm",return_value=False
+        ), patch.object(m,"prompt",side_effect=["wrong","8443","1443","400","450","1443","8443"]), patch.object(
+            m,"need"
+        ), patch.object(m,"listening",return_value=set()), patch.object(m,"check_port_range"), patch.object(
+            m,"run",return_value=SimpleNamespace(returncode=1)
+        ):
+            node=m.collect("hy2",None,"2")
+        self.assertEqual(node["hop"],[1443,8443])
+        self.assertIn("udp dport 1443-8443 redirect to :443",m.hopping_rules(node))
+        port.assert_called_once()
+        server.assert_called_once()
+        password.assert_called_once()
+
+    def test_large_hy2_range_checks_node_configs_once(self):
+        with patch.object(m,"listening",return_value=set()) as listen, patch.object(
+            m,"configured_port",side_effect=lambda p:38405 if p=="reality" else None
+        ) as configured, patch.object(m,"ext",return_value=None):
+            with self.assertRaisesRegex(m.Failure,"38405"):
+                m.check_port_range(1443,45000,ignore_hop=True)
+        listen.assert_called_once()
+        self.assertEqual(configured.call_count,len(m.PROTO))
 
     def test_save_hopping_and_export(self):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             stack.enter_context(patch.object(m,"ROOT",Path(tmp)))
             m.write(m.meta("hy2"),m.jd({"port":12345}))
             for name,value in {"owned":True,"require_upgrade":None,"need":None,
-                               "listening":set(),"free_port":None,"confirm":True,
+                               "listening":set(),"check_port_range":None,"confirm":True,
                                "save_snapshot":None,"is_active":True,"start_check":None,
                                "run":SimpleNamespace(returncode=1)}.items():
                 stack.enter_context(patch.object(m,name,return_value=value))
