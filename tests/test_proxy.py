@@ -206,11 +206,26 @@ class Regression(unittest.TestCase):
         with ExitStack() as stack:
             for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
                                "save_snapshot":Path("/backup"),"is_active":True,
-                               "run":None,"start_check":None}.items():
+                               "run":SimpleNamespace(returncode=0),"start_check":None}.items():
                 stack.enter_context(patch.object(m,name,return_value=value))
             remove=stack.enter_context(patch.object(m.shutil,"rmtree"))
             with self.assertRaisesRegex(m.Failure,"卸载未完成"):
                 m.uninstall("hy2")
+            remove.assert_not_called()
+
+    def test_uninstall_keeps_stopped_node_on_firewall_failure(self):
+        with ExitStack() as stack:
+            for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
+                               "save_snapshot":Path("/backup"),"is_active":False,
+                               "run":SimpleNamespace(returncode=1)}.items():
+                stack.enter_context(patch.object(m,name,return_value=value))
+            hook=stack.enter_context(patch.object(m,"network_hook",side_effect=m.Failure("规则已变更")))
+            restart=stack.enter_context(patch.object(m,"start_check"))
+            remove=stack.enter_context(patch.object(m.shutil,"rmtree"))
+            with self.assertRaisesRegex(m.Failure,"服务已停止，卸载未完成"):
+                m.uninstall("hy2")
+            hook.assert_called_once_with("hy2",False)
+            restart.assert_not_called()
             remove.assert_not_called()
 
     def test_lifecycle_isolation(self):
@@ -239,7 +254,7 @@ class Regression(unittest.TestCase):
                 with patch.object(m,"prompt",side_effect=["1","30001"]):m.modify(p)
                 self.assertEqual(other,{q:state(q) for q in other})
                 m.update(p);self.assertEqual(other,{q:state(q) for q in other})
-                with patch.object(m,"is_active",side_effect=[True,False,False]):
+                with patch.object(m,"is_active",side_effect=[False,False]):
                     m.uninstall(p)
                 self.assertFalse(m.cfgdir(p).exists());self.assertFalse(m.bindir(p).exists())
                 self.assertEqual(other,{q:state(q) for q in other})

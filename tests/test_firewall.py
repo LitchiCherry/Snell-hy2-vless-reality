@@ -124,6 +124,31 @@ class Firewall(unittest.TestCase):
         self.assertIn("ip6 saddr",rules)
         self.assertIn("udp dport 12345 drop",rules)
 
+    def test_node_hooks_do_not_open_or_remove_allow_rules(self):
+        m.write(m.meta("hy2"),m.jd({"port":443,"hop":[38400,38500]}))
+        with patch.object(m,"nft_owned_table"), patch.object(m,"apply_hop") as hopping, patch.object(
+            m,"sync_firewall",side_effect=AssertionError("node hooks must not manage port allowances")
+        ):
+            m.network_hook("hy2",True)
+            m.network_hook("hy2",False)
+        self.assertEqual(len(hopping.call_args_list),2)
+        hopping.assert_called_with(remove=True)
+
+    def test_manual_allow_is_independent_and_reuses_record(self):
+        with patch.object(m,"firewall_targets",return_value=[["ufw"]]), patch.object(
+            m,"confirm",side_effect=[False,True,True]
+        ), patch.object(m,"firewall_rule",return_value=True) as rule:
+            m.add_manual_port(38405,"udp")
+            rule.assert_not_called()
+            m.add_manual_port(38405,"udp")
+            m.add_manual_port(38405,"udp")
+        records=json.loads((m.ROOT/".firewall-manual.json").read_text())
+        self.assertEqual(len(records),1)
+        self.assertEqual(records[0]["port"],38405)
+        self.assertEqual(records[0]["proto"],"udp")
+        self.assertEqual(rule.call_args.args[0],records[0])
+        self.assertFalse((m.ROOT/".firewall-hy2.json").exists())
+
     def test_hy2_redirect_matches_port_inside_range(self):
         rules = "table inet shv_hy2 {\n chain prerouting {\n  udp dport 38000-38500 redirect to :443\n }\n}\n"
         with patch("builtins.print") as output:

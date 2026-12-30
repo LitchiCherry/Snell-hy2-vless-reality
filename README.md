@@ -2,7 +2,7 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.6** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.7** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 服务器地址识别
 
@@ -20,7 +20,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.6 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.6)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.7 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.7)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -29,9 +29,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.6
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.7
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '843ba2d1730138994b75f0f146c9549f8cabfdffa433b66e93a2320013c967f3  proxy.py' | sha256sum -c -
+  echo 'fd64bbcf00b4eb396c3bf56a852f5febd980e6c49a36153a5e20d28d7ed78e5e  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -44,7 +44,7 @@ Rkit
 
 - 查看节点状态用 `Rkit --status`，查看脚本版本用 `Rkit --version`。
 - 更新管理脚本可重新执行上面的下载命令。已有同名第三方程序时会拒绝覆盖。若 PATH 未包含安装目录，请使用完整路径。
-- 从旧版升级后，已有节点可在各自子菜单选 **11 同步防火墙**。更新脚本不会自动迁移旧服务或替换节点核心。
+- 从旧版升级后，兼容的已有节点会更新服务钩子，现有服务继续运行。要清理旧版自动规则，请用主菜单 **7 防火墙管理 → 3 清理旧版节点自动规则**。更新脚本不会自动迁移旧服务或替换节点核心。
 
 ## 协议选择
 
@@ -56,7 +56,7 @@ Rkit
 | 4 节点配置导出 | — | 选择单个节点或全部托管节点，输出客户端配置 |
 | 5 BBR 加速管理 | — | 查看、开启或关闭系统默认 TCP BBR |
 | 6 清理 Rkit 节点 | — | 选择托管节点卸载并保留备份 |
-| 7 本机端口与防火墙查询 | — | 只读查看本机监听、防火墙规则与 HY2 跳跃转发，可输入端口核对范围。AWS 云端规则在控制台查询 |
+| 7 防火墙管理 | — | 查看本机端口和规则，主动添加 TCP/UDP 放行，按需清理旧版自动规则 |
 | 0 退出 | — | 退出菜单，已运行的服务保持运行 |
 
 每个协议可托管一个节点。请选择互不冲突的端口，脚本也会检查已停止节点的预留端口和 HY2 跳跃范围。
@@ -78,7 +78,7 @@ BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件
 | 3 | 修改端口、认证信息、地址或协议设置 | 8 | 卸载当前节点并保留备份 |
 | 4 | 更新固定核心或切换 Snell 版本 | 9 | 配置 HY2 端口跳跃 |
 | 5 | 启停、重启、查看状态和日志 | 10 | 显式迁移支持的旧服务 |
-| 0 | 返回 | 11 | 重新同步当前节点的防火墙规则 |
+| 0 | 返回 | 11 | 重新同步节点的来源限制和跳跃转发 |
 
 迁移前请保留独立的 SSH 登录方式。选项 10 支持旧版托管节点和脚本能识别的标准外部 Snell 安装。遇到自定义布局时请先核对配置，切勿直接删除旧服务。
 
@@ -94,16 +94,16 @@ HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 新装节点默认允许所有来源，仍要求节点认证。迁移、升级和恢复会沿用已有的来源设置。可通过 **3 修改 → 5 客户端来源限制** 填写 IP 或 CIDR，多个地址用英文逗号分隔，输入 all 可取消限制。
 
-来源限制由独立 nftables 输入链和 sing-box 路由共同执行。系统防火墙中的放行项仍按端口添加，请同时在云安全组限制来源。代理出站默认拒绝私网、回环、链路本地和常见云元数据地址。此策略可能影响访问自建内网服务。
+来源限制由独立 nftables 输入链和 sing-box 路由共同执行。如需开放端口，可以按端口和协议主动添加本机入站放行。云安全组单独管理。代理出站默认拒绝私网、回环、链路本地和常见云元数据地址。此策略可能影响访问自建内网服务。
 
 | 本机环境 | 处理方式 |
 | --- | --- |
 | UFW | 通过注释标记规则，遇到已有同端口规则时保留并提示核对 |
 | firewalld | 分别处理运行时与永久规则。多个活动区域时提示手动核对 |
-| 原生 iptables / ip6tables、受支持的 nftables 单一 inet 输入链 | 添加带标记的运行时规则。服务启动时同步，手动重载防火墙后用选项 11 检查并同步 |
+| 原生 iptables / ip6tables、受支持的 nftables 单一 inet 输入链 | 添加带标记的运行时规则，系统重启或防火墙重载后请核对 |
 | 未启用防火墙或规则结构无法识别 | 不主动启用防火墙。遇到复杂规则或多个管理器冲突时请手动检查 |
 
-脚本在配置目录单独记录规则归属，改端口或卸载时按记录清理。不会清空规则集或关闭防火墙。启动前同步，停服后清理当前节点的放行规则。网络同步失败会阻止启动，修改失败会尝试恢复备份。专用表内容发生外部变化时保留现场，检查日志及规则归属后再用选项 11 同步。
+节点安装、修改、启停和卸载流程不自动添加或删除入站放行规则。在主菜单 **7 防火墙管理** 可查询和主动添加规则。添加的规则独立于节点，卸载节点后可通过对应系统防火墙工具调整。旧版创建的规则保留，可用同一菜单明确选择清理。HY2 跳跃和节点来源限制由独立的网络规则负责。
 
 **云安全组需自行配置。** Snell 和 REALITY 放行所选 TCP 端口，HY2 放行所选 UDP 主端口。开启 HY2 跳跃后还需在云安全组允许整个 UDP 跳跃范围。本机通过专用 nftables 表 `inet shv_hy2` 将流量重定向至主端口，INPUT 链按主端口放行。
 

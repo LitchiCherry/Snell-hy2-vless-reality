@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.6"
+VERSION = "2.2.7"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -537,6 +537,19 @@ def install_unit(p):
     run(["systemctl", "daemon-reload"])
 
 
+def refresh_service_helpers():
+    """Update compatible installed hooks without restarting active services."""
+    source = Path(__file__).resolve()
+    data = source.read_bytes()
+    for protocol in PROTO:
+        if not owned(protocol) or unitpath(protocol).read_text() != service_text(protocol):
+            continue
+        helper = cfgdir(protocol)/"service-helper.py"
+        trusted_path(helper)
+        if helper.read_bytes() != data:
+            write(helper, data)
+
+
 def verify_config(p,b,c):
     # Never run an existing executable as root without verifying its contents.
     if b==binary(p):
@@ -720,6 +733,84 @@ def port_query(port=None):
     print("\n请结合规则顺序、来源限制和默认策略判断。多个工具可能显示同一套规则。")
 
 
+def add_manual_port(port, protocol):
+    port = validate_port(port)
+    if protocol not in ("tcp", "udp"):
+        raise Failure("请选择 TCP 或 UDP。")
+    targets = firewall_targets()
+    if not targets:
+        raise Failure("未识别到可管理的本机防火墙，无需由 Rkit 添加放行规则。")
+    if not confirm(f"允许所有来源访问 {protocol.upper()}/{port}？"):
+        return
+    path = ROOT/".firewall-manual.json"
+    records = json.loads(path.read_text()) if path.exists() else []
+    for target in targets:
+        existing = next((record for record in records
+                         if (record["port"],record["proto"],record["target"]) == (port,protocol,target)), None)
+        if existing is not None:
+            if firewall_rule(existing):
+                print(f"{' '.join(target)} 已有 Rkit 的 {protocol.upper()}/{port} 放行规则。")
+            continue
+        record = dict(target=target,port=port,proto=protocol,tag="Rkit-manual-"+secrets.token_hex(8),
+                      priority=1+secrets.randbelow(32767))
+        if firewall_rule(record):
+            record["owned"] = True
+            records.append(record)
+            try:
+                write(path,jd(records))
+            except OSError:
+                firewall_rule(record,remove=True)
+                raise
+            print(f"{' '.join(target)} 已放行 {protocol.upper()}/{port}。")
+        else:
+            print(f"{' '.join(target)} 保留已有规则。")
+    if any(t[0] in ("nft","iptables","ip6tables") for t in targets):
+        print("原生规则只写入当前运行配置，系统重启后请核对。")
+    print("AWS 等云端入站规则请通过服务商控制台管理。")
+
+
+def firewall_menu():
+    while True:
+        menu_screen("防火墙管理")
+        print("1 查看本机开放端口和规则  2 添加入站放行端口  3 清理旧版节点自动规则  0 返回上一级")
+        choice = prompt("请选择")
+        if choice == "0":
+            return
+        try:
+            if choice == "1":
+                menu_screen("本机端口与防火墙查询")
+                value = prompt("要核对的 HY2 跳跃端口（回车查看全部，0 返回上一级）")
+                if value == "0":
+                    continue
+                port_query(validate_port(value) if value else None)
+            elif choice == "2":
+                menu_screen("添加入站放行端口")
+                value = prompt("端口（0 返回上一级）")
+                if value == "0":
+                    continue
+                port = validate_port(value)
+                protocol = prompt("1 TCP  2 UDP  0 返回上一级","1")
+                if protocol == "0":
+                    continue
+                if protocol not in ("1","2"):
+                    raise Failure("请选择 TCP 或 UDP。")
+                add_manual_port(port,{"1":"tcp","2":"udp"}[protocol])
+            elif choice == "3":
+                menu_screen("清理旧版节点自动规则")
+                print("1 Snell  2 HY2  3 VLESS REALITY  0 返回上一级")
+                selected = {"1":"snell","2":"hy2","3":"reality"}.get(prompt("选择协议","0"))
+                if not selected:
+                    continue
+                if confirm(f"清除 {PROTO[selected]} 旧版自动创建的放行规则？"):
+                    sync_firewall(selected)
+                    print("旧版自动规则已清理。")
+            else:
+                continue
+        except (Failure,OSError,ValueError,KeyError) as exc:
+            print("防火墙操作未完成："+str(exc))
+        menu_result()
+
+
 def firewall_targets():
     """Select one manager. Never enable a firewall or reload its ruleset."""
     if shutil.which("ufw"):
@@ -883,7 +974,7 @@ def sync_firewall(p,m=None):
 
 def network_notice(p,m):
     proto="UDP" if p=="hy2" else "TCP"
-    print(f"请核对本机和云安全组入站 {proto}/{m['port']}，脚本不修改云安全组。")
+    print(f"如本机防火墙限制入站，请在主菜单 7 手动放行 {proto}/{m['port']}，并核对云安全组。")
     if p=="hy2" and m.get("hop"):
         lo,hi=m["hop"]
         print(f"云安全组还需允许 UDP/{lo}-{hi}。服务运行时由本机 PREROUTING 重定向，INPUT 按主端口放行。")
@@ -1361,9 +1452,7 @@ def network_hook(p,up):
             if up:
                 nft_owned_table(name,source_table(p,m))
                 if p=="hy2":apply_hop()
-                sync_firewall(p,m)
             else:
-                sync_firewall(p)
                 if p=="hy2":apply_hop(remove=True)
                 nft_owned_table(name)
             error.unlink(missing_ok=True)
@@ -1387,7 +1476,7 @@ def set_hopping():
         m["hop"]=[lo,hi];m["hop_owned"]=True
     elif m.get("hop"):m["hop"]=None
     else:return
-    if not confirm("更新独立 nft 表并同步 HY2 主端口放行规则？"):return
+    if not confirm("更新 HY2 跳跃转发规则？"):return
     b=save_snapshot(p);was=is_active(service(p))
     try:
         # Stop first so old rules are removed by the old metadata.
@@ -1413,16 +1502,17 @@ def uninstall(p):
     require_upgrade(p)
     if not confirm(f"卸载 {PROTO[p]}（会先备份，只删除本脚本管理的文件）？"):return
     b=save_snapshot(p)
-    was=is_active(service(p))
+    unit=service(p)
+    stopped=run(["systemctl","stop",unit],check=False)
+    if is_active(unit):
+        raise Failure("服务仍在运行，卸载未完成，节点配置已保留。")
+    if stopped.returncode:
+        print("停止命令报告错误，服务已不在运行。正在重试清理网络规则。")
     try:
-        run(["systemctl","stop",service(p)])
-        if is_active(service(p)):
-            raise Failure("服务仍在运行，卸载未完成，已保留节点配置。")
+        run(["systemctl","disable",unit])
         network_hook(p,False)
-        run(["systemctl","disable",service(p)])
-    except Exception:
-        if was:start_check(p)
-        raise
+    except (Failure,OSError,ValueError,KeyError) as exc:
+        raise Failure(f"服务已停止，卸载未完成。节点配置已保留，可以重试卸载。原因：{exc}") from exc
     unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"])
     shutil.rmtree(cfgdir(p));shutil.rmtree(bindir(p))
     if owned(p) or is_active(service(p)):
@@ -1545,7 +1635,7 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         menu_screen(PROTO[p])
-        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步防火墙  0 返回上一级")
+        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步节点网络规则  0 返回上一级")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
@@ -1738,28 +1828,21 @@ def main():
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
         try:
             install_shortcut()
+            refresh_service_helpers()
         except (Failure,OSError) as e:
-            print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
+            print(f"快捷命令或现有节点钩子更新失败。{e}")
             menu_result()
         while True:
             menu_screen(f"Rkit {VERSION}")
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 本机端口与防火墙查询\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 防火墙管理\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
             elif k=="5":bbr_menu()
-            elif k=="7":
-                menu_screen("本机端口与防火墙查询")
-                value = prompt("要核对的跳跃端口（回车查看全部，0 返回上一级）")
-                if value != "0":
-                    try:
-                        port_query(validate_port(value) if value else None)
-                    except Failure as exc:
-                        print(exc)
-                    menu_result()
+            elif k=="7":firewall_menu()
             elif k in ("4","6"):
                 try:
                     if k=="4":export_menu()
