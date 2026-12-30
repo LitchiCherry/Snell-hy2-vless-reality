@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-225-validation]
+    branches: [main, rkit-security-220, rkit-226-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "主菜单标题统一为 Rkit。协议状态独立显示，对齐协议名称，标注运行状态、管理归属和 TCP/UDP 端口。" \
+            --notes "菜单切换清屏并刷新上一级，卸载确认服务停止后清理，本机端口查询展示实际 HY2 跳跃转发并支持核对指定端口。AWS 云端规则仍在 AWS 控制台查询。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

@@ -2,7 +2,7 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.5** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.6** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 服务器地址识别
 
@@ -20,7 +20,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.5 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.5)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.6 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.6)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -29,9 +29,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.5
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.6
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '4eae098478270168af6ddbf32873b8216af16d10f88e2bf8468e205f2cac87e8  proxy.py' | sha256sum -c -
+  echo '843ba2d1730138994b75f0f146c9549f8cabfdffa433b66e93a2320013c967f3  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -56,7 +56,7 @@ Rkit
 | 4 节点配置导出 | — | 选择单个节点或全部托管节点，输出客户端配置 |
 | 5 BBR 加速管理 | — | 查看、开启或关闭系统默认 TCP BBR |
 | 6 清理 Rkit 节点 | — | 选择托管节点卸载并保留备份 |
-| 7 已开放端口查询 | — | 只读查看本机监听、UFW、firewalld、nftables 和 iptables 规则 |
+| 7 本机端口与防火墙查询 | — | 只读查看本机监听、防火墙规则与 HY2 跳跃转发，可输入端口核对范围。AWS 云端规则在控制台查询 |
 | 0 退出 | — | 退出菜单，已运行的服务保持运行 |
 
 每个协议可托管一个节点。请选择互不冲突的端口，脚本也会检查已停止节点的预留端口和 HY2 跳跃范围。

@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.5"
+VERSION = "2.2.6"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -164,6 +164,17 @@ def ext(p):
     u,c,b=LEGACY[p]
     if unit_exists(u):return u,c,b
     return None
+
+def menu_screen(title):
+    if sys.stdout.isatty() and os.environ.get("TERM") not in (None, "", "dumb"):
+        print("\033[2J\033[H", end="")
+    print(f"=== {title} ===")
+
+
+def menu_result():
+    if sys.stdin.isatty() and sys.stdout.isatty():
+        prompt("按回车返回上一级")
+
 
 def prompt(s, default=None):
     suffix = f" [{default}]" if default is not None else ""
@@ -660,7 +671,18 @@ def install_shortcut():
     copy(source,SHORTCUT,0o755)
     print(f"管理脚本已安装到 {SHORTCUT}，以后输入 Rkit 即可打开菜单。")
 
-def port_query():
+def show_hy2_redirects(rules, port=None):
+    table = re.search(r"(?m)^table inet shv_hy2 \{\n(.*?)^\}", rules, re.DOTALL)
+    redirects = re.findall(r"\budp dport (\d+)(?:-(\d+))? redirect to :(\d+)", table[1]) if table else []
+    for first, last, dest in redirects:
+        last = last or first
+        match = "" if port is None else f"（UDP {port} {'在范围内' if int(first) <= port <= int(last) else '不在范围内'}）"
+        print(f"HY2 实际跳跃规则  UDP {first}-{last} → UDP {dest}{match}")
+    if not redirects:
+        print("未发现 Rkit 的 HY2 跳跃转发规则。")
+
+
+def port_query(port=None):
     """Show live listeners and firewall configuration without modifying either."""
     queries = [
         ("本机监听端口", ["ss", "-lntu"]),
@@ -671,22 +693,28 @@ def port_query():
         ("iptables IPv4", ["iptables", "-w", "5", "-S"]),
         ("iptables IPv6", ["ip6tables", "-w", "5", "-S"]),
     ]
-    print("监听端口及防火墙规则。本查询无法判断云安全组或公网连通性。")
+    print("这里只查询 VPS 本机。AWS Lightsail 防火墙、EC2 安全组与公网连通性需另外核对。")
     has_firewall_tool = False
+    outputs = []
     for label, command in queries:
         if not shutil.which(command[0]):
             continue
         if command[0] != "ss":
             has_firewall_tool = True
-        print(f"\n=== {label} ===")
         try:
             result = run(command, check=False, timeout=10)
             if result.returncode:
-                print(f"查询失败（退出码 {result.returncode}）。")
+                output = f"查询失败（退出码 {result.returncode}）。"
             else:
-                print(result.stdout.rstrip() or "无输出。")
+                output = result.stdout.rstrip() or "无输出。"
+                if command[0] == "nft":
+                    show_hy2_redirects(result.stdout, port)
         except Failure as exc:
-            print(exc)
+            output = str(exc)
+        outputs.append((label, output))
+    for label, output in outputs:
+        print(f"\n=== {label} ===")
+        print(output)
     if not has_firewall_tool:
         print("未找到受支持的防火墙查询命令。")
     print("\n请结合规则顺序、来源限制和默认策略判断。多个工具可能显示同一套规则。")
@@ -901,6 +929,7 @@ def modify(p):
     if not owned(p): raise Failure("外部安装不自动重写配置。")
     require_upgrade(p)
     m=json.loads(meta(p).read_text());old=m.copy()
+    menu_screen(f"{PROTO[p]} · 修改配置")
     print("1. 修改监听端口\n2. 修改认证凭据\n3. 修改客户端连接地址\n4. 协议专属设置\n5. 客户端来源限制\n0. 返回")
     k=prompt("请选择")
     if k=="1":
@@ -926,8 +955,8 @@ def modify(p):
             m["target"]=host(prompt("目标站",m["target"]));m["sni"]=m["target"]
             m["target_port"]=validate_port(prompt("目标端口",m["target_port"]))
             test_target(m["target"],m["target_port"])
-    else: return
-    if m==old or not confirm("保存并应用该协议修改？"): return
+    else: return False
+    if m==old or not confirm("保存并应用该协议修改？"): return False
     b=save_snapshot(p);was=is_active(service(p))
     try:
         if was:run(["systemctl","stop",service(p)])
@@ -1212,17 +1241,35 @@ def show(p):
 def print_client(p,m):export_nodes([(p,m)],"both")
 
 def export_menu(p=None):
-    if p is None:
-        print("1 Snell  2 HY2  3 VLESS REALITY  4 全部已管理节点  0 返回")
-        v=prompt("选择节点")
-        if v=="0":return
-        if v=="4":protocols=tuple(q for q in PROTO if ownership(q))
-        elif v in ("1","2","3"):protocols=(tuple(PROTO)[int(v)-1],)
-        else:return
-    else:protocols=(p,)
-    print("1 Mihomo YAML  2 Loon 文本  3 同时输出  4 分享 URI(HY2/REALITY)  0 返回")
-    fmt={"1":"mihomo","2":"loon","3":"both","4":"uri"}.get(prompt("选择格式","3"))
-    if not fmt:return
+    if p is not None:
+        export_format_menu((p,))
+        return
+    while True:
+        menu_screen("选择导出节点")
+        print("1 Snell  2 HY2  3 VLESS REALITY  4 全部已管理节点  0 返回上一级")
+        choice = prompt("选择节点")
+        if choice == "0":
+            return
+        if choice == "4":
+            export_format_menu(tuple(q for q in PROTO if ownership(q)))
+        elif choice in ("1","2","3"):
+            export_format_menu((tuple(PROTO)[int(choice)-1],))
+
+
+def export_format_menu(protocols):
+    while True:
+        menu_screen("选择导出格式")
+        print("1 Mihomo YAML  2 Loon 文本  3 同时输出  4 分享 URI(HY2/REALITY)  0 返回上一级")
+        choice = prompt("选择格式","3")
+        if choice == "0":
+            return
+        fmt = {"1":"mihomo","2":"loon","3":"both","4":"uri"}.get(choice)
+        if fmt:
+            export_selection(protocols,fmt)
+
+
+
+def export_selection(protocols,fmt):
     records=[]
     for q in protocols:
         x=node_metadata(q)
@@ -1236,7 +1283,9 @@ def export_menu(p=None):
                 print("HY2 配置没有已保存的跳跃范围。")
             print("HY2 的 SHA-256 指纹用于校验服务端证书。")
     if records and confirm("导出将显示明文凭据，请确认终端未被录制或共享。继续"):
+        menu_screen("节点配置")
         export_nodes(records,fmt)
+        menu_result()
 
 def nft_owned_table(name, definition=None):
     """Claim only a newly created table. Refuse deletion on any rule drift."""
@@ -1367,6 +1416,8 @@ def uninstall(p):
     was=is_active(service(p))
     try:
         run(["systemctl","stop",service(p)])
+        if is_active(service(p)):
+            raise Failure("服务仍在运行，卸载未完成，已保留节点配置。")
         network_hook(p,False)
         run(["systemctl","disable",service(p)])
     except Exception:
@@ -1374,18 +1425,28 @@ def uninstall(p):
         raise
     unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"])
     shutil.rmtree(cfgdir(p));shutil.rmtree(bindir(p))
-    print("已卸载；备份保留："+str(b))
+    if owned(p) or is_active(service(p)):
+        raise Failure("卸载后仍检测到托管服务，请检查 systemd 状态。")
+    print(f"{PROTO[p]} 已卸载，备份保留在 {b}")
 
 def cleanup_menu():
-    nodes=[p for p in PROTO if owned(p)]
-    if not nodes:
-        print("没有可清理的 Rkit 节点。")
-        return
-    for index, p in enumerate(nodes, 1):
-        print(index, PROTO[p])
-    choice=int(prompt("选择要清理的节点（0 返回）","0"))
-    if 1 <= choice <= len(nodes):
-        uninstall(nodes[choice-1])
+    while True:
+        menu_screen("清理 Rkit 节点")
+        nodes = [p for p in PROTO if owned(p)]
+        if not nodes:
+            print("没有可清理的 Rkit 节点。")
+        for index, p in enumerate(nodes, 1):
+            print(index, PROTO[p])
+        print("0 返回上一级")
+        choice = prompt("选择要清理的节点", "0")
+        if choice == "0":
+            return
+        if choice.isascii() and choice.isdecimal() and 1 <= int(choice) <= len(nodes):
+            try:
+                uninstall(nodes[int(choice)-1])
+            except (Failure, OSError, ValueError, KeyError) as exc:
+                print("清理未完成："+str(exc))
+            menu_result()
 
 
 def status():
@@ -1411,6 +1472,9 @@ def status():
             state = "运行中" if is_active(unit) else "已停止"
             print(f"{label} {state}（外部服务）")
             detail = f"服务 {unit}"
+        elif unitpath(protocol).exists() or cfgdir(protocol).exists() or bindir(protocol).exists():
+            state = "仍在运行" if is_active(service(protocol)) else "已停止"
+            print(f"{label} 安装残留（{state}）")
         else:
             print(f"{label} 未安装")
         if detail:
@@ -1422,13 +1486,27 @@ def status():
 def action(p):
     e=ext(p);u=service(p) if ownership(p) else e[0] if e else None
     if not u:raise Failure("未安装。")
-    k=prompt("1 启动  2 停止  3 重启  4 状态  5 日志  0 返回")
-    cmd={"1":"start","2":"stop","3":"restart"}
-    if k in cmd and confirm(cmd[k]+" "+u):
-        run(["systemctl",cmd[k],u])
-        if k in ("1","3") and not is_active(u):raise Failure("启动失败，查看日志。")
-    elif k=="4":run(["systemctl","status","--no-pager",u],check=False,capture=False)
-    elif k=="5":run(["journalctl","-u",u,"-n","80","--no-pager"],check=False,capture=False)
+    while True:
+        menu_screen(f"{PROTO[p]} · 服务与日志")
+        k=prompt("1 启动  2 停止  3 重启  4 状态  5 日志  0 返回上一级")
+        if k=="0":
+            return
+        cmd={"1":"start","2":"stop","3":"restart"}
+        if k in cmd and confirm(cmd[k]+" "+u):
+            run(["systemctl",cmd[k],u])
+            if k in ("1","3") and not is_active(u):raise Failure("启动失败，查看日志。")
+            print("服务运行中。" if is_active(u) else "服务已停止。")
+            menu_result()
+        elif k=="4":
+            menu_screen("服务状态")
+            run(["systemctl","status","--no-pager",u],check=False,capture=False)
+            menu_result()
+        elif k=="5":
+            menu_screen("服务日志")
+            run(["journalctl","-u",u,"-n","80","--no-pager"],check=False,capture=False)
+            menu_result()
+
+
 def restore_menu(p):
     installed=owned(p)
     if not installed and (old_owned(p) or ext(p) or any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p)))):
@@ -1439,9 +1517,10 @@ def restore_menu(p):
         except (OSError,ValueError):return False
     choices=sorted((d for d in root.iterdir() if compatible(d)),reverse=True) if root.is_dir() else []
     if not choices:raise Failure("没有 sing-box 版备份。")
+    menu_screen(f"{PROTO[p]} · 恢复备份")
     for i,d in enumerate(choices,1):print(i,d.name)
-    k=int(prompt("编号（0 返回）","0"))
-    if not 1<=k<=len(choices):return
+    k=int(prompt("编号（0 返回上一级）","0"))
+    if not 1<=k<=len(choices):return False
     d=choices[k-1];data=snapshot_meta(p,d)
     free_port(data["port"],exclude=configured_port(p),ignore_hop=(p=="hy2"))
     if p=="hy2" and data.get("hop"):
@@ -1465,19 +1544,24 @@ def restore_menu(p):
 
 def menu_protocol(p):
     while True:
-        print("\n=== "+PROTO[p]+" ===")
-        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步防火墙  0 返回")
+        menu_screen(PROTO[p])
+        print("1 安装  2 节点配置导出  3 修改配置  4 内核更新/切换  5 服务与日志\n6 备份  7 恢复  8 卸载  9 端口跳跃(HY2)  10 迁移旧服务  11 同步防火墙  0 返回上一级")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)
-            elif k=="2":export_menu(p)
+            elif k=="2":
+                export_menu(p)
+                continue
             elif k=="3":
-                modify(p)
+                if modify(p) is False:continue
             elif k=="4":
                 update(p)
-            elif k=="5":action(p)
+            elif k=="5":
+                action(p)
+                continue
             elif k=="6":print("备份："+str(legacy_snell_backup() if p=="snell" and not owned(p) and ext(p) else save_snapshot(p)))
-            elif k=="7":restore_menu(p)
+            elif k=="7":
+                if restore_menu(p) is False:continue
             elif k=="8":uninstall(p)
             elif k=="9" and p=="hy2":set_hopping()
             elif k=="10":migrate(p)
@@ -1488,6 +1572,7 @@ def menu_protocol(p):
                 network_notice(p,read_meta(p))
             elif k=="0":return
         except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("未完成："+str(e))
+        menu_result()
 BBR_FILE = Path("/etc/sysctl.d/99-zz-rkit-bbr.conf")
 TCP_CC = "net.ipv4.tcp_congestion_control"
 TCP_AVAILABLE = "net.ipv4.tcp_available_congestion_control"
@@ -1618,7 +1703,8 @@ def set_bbr(enable):
 
 def bbr_menu():
     while True:
-        print("\n=== BBR 加速管理 ===\n1 查询状态  2 开启原版 BBR + FQ（推荐）  3 关闭 BBR  0 返回")
+        menu_screen("BBR 加速管理")
+        print("1 查询状态  2 开启原版 BBR + FQ（推荐）  3 关闭 BBR  0 返回上一级")
         k = prompt("请选择")
         if k == "0":
             return
@@ -1630,6 +1716,7 @@ def bbr_menu():
                 set_bbr(k == "2")
         except (Failure, OSError, UnicodeError) as e:
             print("BBR 操作未完成，请检查内核支持和系统权限。", e)
+        menu_result()
 
 
 def main():
@@ -1653,21 +1740,33 @@ def main():
             install_shortcut()
         except (Failure,OSError) as e:
             print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
+            menu_result()
         while True:
-            print(f"\n====== Rkit {VERSION} ======\n")
+            menu_screen(f"Rkit {VERSION}")
+            print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 已开放端口查询\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 本机端口与防火墙查询\n0 退出")
             k=prompt("请选择")
             if k=="0":return
             if k in ("1","2","3"):menu_protocol(("snell","hy2","reality")[int(k)-1])
             elif k=="5":bbr_menu()
-            elif k=="7":port_query()
+            elif k=="7":
+                menu_screen("本机端口与防火墙查询")
+                value = prompt("要核对的跳跃端口（回车查看全部，0 返回上一级）")
+                if value != "0":
+                    try:
+                        port_query(validate_port(value) if value else None)
+                    except Failure as exc:
+                        print(exc)
+                    menu_result()
             elif k in ("4","6"):
                 try:
                     if k=="4":export_menu()
                     else:cleanup_menu()
-                except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:print("操作失败："+str(e))
+                except (Failure,OSError,ValueError,KeyError,configparser.Error) as e:
+                    print("操作失败："+str(e))
+                    menu_result()
 if __name__=="__main__":
     try:main()
     except (Failure,ValueError,OSError) as e:print("未完成："+str(e),file=sys.stderr);sys.exit(1)

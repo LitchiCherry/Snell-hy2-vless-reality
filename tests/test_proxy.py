@@ -192,10 +192,27 @@ class Regression(unittest.TestCase):
 
     def test_export_menu_select(self):
         rec={"version":"5","port":12345,"password":"abcdefghijklmnop","server":"127.0.0.1"}
-        with patch.object(m,"prompt",side_effect=["1","2","y"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+        with patch.object(m,"prompt",side_effect=["1","2","y","0","0"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
             m.export_menu();out.assert_called_once_with([("snell",rec)],"loon")
-        with patch.object(m,"prompt",side_effect=["1","y"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
+        with patch.object(m,"prompt",side_effect=["1","y","0"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
             m.export_menu("snell");out.assert_called_once_with([("snell",rec)],"mihomo")
+    def test_export_back_redraws_parent(self):
+        with patch.object(m,"prompt",side_effect=["2","0","0"]), patch.object(m,"menu_screen") as screen:
+            m.export_menu()
+        self.assertEqual([c.args[0] for c in screen.call_args_list],[
+            "选择导出节点","选择导出格式","选择导出节点"])
+
+    def test_uninstall_refuses_to_remove_running_node(self):
+        with ExitStack() as stack:
+            for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
+                               "save_snapshot":Path("/backup"),"is_active":True,
+                               "run":None,"start_check":None}.items():
+                stack.enter_context(patch.object(m,name,return_value=value))
+            remove=stack.enter_context(patch.object(m.shutil,"rmtree"))
+            with self.assertRaisesRegex(m.Failure,"卸载未完成"):
+                m.uninstall("hy2")
+            remove.assert_not_called()
+
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
@@ -222,7 +239,9 @@ class Regression(unittest.TestCase):
                 with patch.object(m,"prompt",side_effect=["1","30001"]):m.modify(p)
                 self.assertEqual(other,{q:state(q) for q in other})
                 m.update(p);self.assertEqual(other,{q:state(q) for q in other})
-                m.uninstall(p);self.assertFalse(m.cfgdir(p).exists());self.assertFalse(m.bindir(p).exists())
+                with patch.object(m,"is_active",side_effect=[True,False,False]):
+                    m.uninstall(p)
+                self.assertFalse(m.cfgdir(p).exists());self.assertFalse(m.bindir(p).exists())
                 self.assertEqual(other,{q:state(q) for q in other})
                 for c in run.call_args_list:
                     args=c.args[0]
@@ -280,7 +299,7 @@ class Regression(unittest.TestCase):
         self.assertTrue(rules[-2]["ip_is_private"])
 
     def test_export_declined(self):
-        with patch.object(m,"prompt",side_effect=["1","n"]),patch.object(m,"node_metadata",return_value={"password":"secret"}),patch.object(m,"export_nodes") as out:
+        with patch.object(m,"prompt",side_effect=["1","n","0"]),patch.object(m,"node_metadata",return_value={"password":"secret"}),patch.object(m,"export_nodes") as out:
             m.export_menu("snell")
             out.assert_not_called()
 

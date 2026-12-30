@@ -124,6 +124,15 @@ class Firewall(unittest.TestCase):
         self.assertIn("ip6 saddr",rules)
         self.assertIn("udp dport 12345 drop",rules)
 
+    def test_hy2_redirect_matches_port_inside_range(self):
+        rules = "table inet shv_hy2 {\n chain prerouting {\n  udp dport 38000-38500 redirect to :443\n }\n}\n"
+        with patch("builtins.print") as output:
+            m.show_hy2_redirects(rules,38405)
+            output.assert_called_once_with("HY2 实际跳跃规则  UDP 38000-38500 → UDP 443（UDP 38405 在范围内）")
+        with patch("builtins.print") as output:
+            m.show_hy2_redirects(rules,38501)
+            output.assert_called_once_with("HY2 实际跳跃规则  UDP 38000-38500 → UDP 443（UDP 38501 不在范围内）")
+
     def test_port_query_uses_read_only_commands(self):
         with patch.object(m.shutil,"which",return_value=True), patch.object(
             m,"run",side_effect=[result("listener"),result("allow"),result("",1),
