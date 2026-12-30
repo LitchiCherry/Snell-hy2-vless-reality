@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-224-validation]
+    branches: [main, rkit-security-220, rkit-225-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "移除 HY2 带宽设置与导出字段。三个协议新装默认允许任意来源，节点认证和已有访问限制继续生效。主菜单 7 支持只读查询本机监听和 UFW、firewalld、nftables、iptables/ip6tables 规则。" \
+            --notes "主菜单标题统一为 Rkit。协议状态独立显示，对齐协议名称，标注运行状态、管理归属和 TCP/UDP 端口。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.4"
+VERSION = "2.2.5"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -1389,16 +1389,36 @@ def cleanup_menu():
 
 
 def status():
-    for p in PROTO:
-        if (ROOT/(".network-"+p+".error")).exists():
-            print(f"{PROTO[p]} 防火墙同步失败，请核对规则后用选项 11 重试。")
-        if owned(p):
-            m=json.loads(meta(p).read_text());print(f"{PROTO[p]} | 本脚本 | {m['version']} / sing-box {m['core_version']} | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
-        elif old_owned(p):
-            m=read_meta(p);print(f"{PROTO[p]} | v1 旧核心（可单独迁移） | {m['port']} | {'运行' if is_active(service(p)) else '停止'}")
-        elif ext(p):
-            u,c,b=ext(p);print(f"{PROTO[p]} | 外部既有服务 | {u} | {'运行' if is_active(u) else '停止'}")
-        else: print(PROTO[p]+" | 未安装")
+    print("协议状态")
+    for protocol, name in PROTO.items():
+        label = f"  {name:<22}"
+        detail = None
+        if owned(protocol):
+            node = read_meta(protocol)
+            state = "运行中" if is_active(service(protocol)) else "已停止"
+            transport = "UDP" if protocol == "hy2" else "TCP"
+            print(f"{label} {state}（Rkit）  {transport} {node['port']}")
+            if protocol == "snell":
+                detail = f"协议版本 V{node['version']}"
+        elif old_owned(protocol):
+            node = read_meta(protocol)
+            state = "运行中" if is_active(service(protocol)) else "已停止"
+            transport = "UDP" if protocol == "hy2" else "TCP"
+            print(f"{label} {state}（旧版托管）  {transport} {node['port']}")
+            detail = "可在协议菜单迁移"
+        elif external := ext(protocol):
+            unit = external[0]
+            state = "运行中" if is_active(unit) else "已停止"
+            print(f"{label} {state}（外部服务）")
+            detail = f"服务 {unit}"
+        else:
+            print(f"{label} 未安装")
+        if detail:
+            print(f"{'':25}{detail}")
+        if (ROOT/f".network-{protocol}.error").exists():
+            print(f"{'':25}防火墙同步失败，可用协议菜单 11 重试。")
+
+
 def action(p):
     e=ext(p);u=service(p) if ownership(p) else e[0] if e else None
     if not u:raise Failure("未安装。")
@@ -1634,7 +1654,9 @@ def main():
         except (Failure,OSError) as e:
             print(f"快捷命令 Rkit 安装失败，仍可使用当前菜单。{e}")
         while True:
-            print("\n====== SHV Proxy "+VERSION+" ======");status()
+            print(f"\n====== Rkit {VERSION} ======\n")
+            status()
+            print("\n操作菜单")
             print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 节点配置导出（Mihomo / Loon）\n5 BBR 加速管理\n6 清理 Rkit 节点\n7 已开放端口查询\n0 退出")
             k=prompt("请选择")
             if k=="0":return

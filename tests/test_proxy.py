@@ -27,6 +27,17 @@ class Regression(unittest.TestCase):
                 m.install_shortcut()
                 copy.assert_not_called()
 
+    def test_status_labels_and_alignment(self):
+        with patch.object(m,"owned",side_effect=lambda p:p=="hy2"), \
+             patch.object(m,"old_owned",return_value=False), \
+             patch.object(m,"read_meta",return_value={"port":443,"core_version":"1.2.3"}), \
+             patch.object(m,"is_active",return_value=True), \
+             patch.object(m,"ext",return_value=None), patch("builtins.print") as output:
+            m.status()
+        self.assertEqual([call.args[0].strip() for call in output.call_args_list],[
+            "协议状态","Snell                  未安装","Hysteria2              运行中（Rkit）  UDP 443",
+            "VLESS REALITY (Vision) 未安装"])
+
     def test_confirmation_default_yes(self):
         for answer, expected in (("", True), ("y", True), ("n", False)):
             with patch.object(m,"prompt",return_value=answer):
