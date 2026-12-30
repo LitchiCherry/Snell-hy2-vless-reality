@@ -160,17 +160,44 @@ class Firewall(unittest.TestCase):
 
     def test_port_query_uses_read_only_commands(self):
         with patch.object(m.shutil,"which",return_value=True), patch.object(
-            m,"run",side_effect=[result("listener"),result("allow"),result("",1),
+            m,"run",side_effect=[result("listener"),result("",1),
                                  result("zones"),result("nft rule"),result("ipv4"),result("ipv6")]
         ) as run, patch("builtins.print") as output:
             m.port_query()
         self.assertEqual([c.args[0] for c in run.call_args_list],[
-            ["ss","-lntu"],["ufw","status","verbose"],
+            ["ss","-lntu"],
             ["firewall-cmd","--get-active-zones"],["firewall-cmd","--list-all-zones"],
             ["nft","-nn","list","ruleset"],["iptables","-w","5","-S"],
             ["ip6tables","-w","5","-S"]])
         output.assert_any_call("查询失败（退出码 1）。")
         output.assert_any_call("ipv6")
+
+    def test_ufw_add_uses_explicit_protocol(self):
+        with patch.object(m,"confirm",return_value=True), patch.object(m,"ufw_command",return_value="") as ufw:
+            m.add_ufw_port(38405,"udp")
+        self.assertEqual([c.args for c in ufw.call_args_list],[("allow","38405/udp"),("status","numbered")])
+
+    def test_ufw_deletes_only_selected_number(self):
+        listing="Status: active\n[ 1] 22/tcp ALLOW IN Anywhere\n[ 2] 38405/udp (v6) ALLOW IN Anywhere (v6)"
+        with patch.object(m,"prompt",return_value="2"), patch.object(m,"confirm",return_value=True), patch.object(
+            m,"ufw_command",side_effect=[listing,listing,"Rule deleted",listing]
+        ) as ufw:
+            m.delete_ufw_port()
+        self.assertEqual(ufw.call_args_list[2].args,("--force","delete","2"))
+
+    def test_ufw_refuses_changed_numbered_list(self):
+        listing="Status: active\n[ 1] 22/tcp ALLOW IN Anywhere"
+        with patch.object(m,"prompt",return_value="1"), patch.object(m,"confirm",return_value=True), patch.object(
+            m,"ufw_command",side_effect=[listing,listing.replace("22/tcp","443/tcp")]
+        ) as ufw:
+            with self.assertRaisesRegex(m.Failure,"列表已变化"):
+                m.delete_ufw_port()
+        self.assertEqual([c.args for c in ufw.call_args_list],[("status","numbered")]*2)
+
+    def test_ufw_view_has_no_hy2_prompt(self):
+        with patch.object(m,"prompt",side_effect=["1","0"]), patch.object(m,"ufw_command",return_value="Status: active") as ufw:
+            m.firewall_menu()
+        ufw.assert_called_once_with("status","numbered")
 
     def test_detection(self):
         with patch.object(m.shutil,"which",return_value=True),patch.object(m,"is_active",return_value=True),patch.object(m,"run") as run:

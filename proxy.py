@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.7"
+VERSION = "2.2.8"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -695,11 +695,10 @@ def show_hy2_redirects(rules, port=None):
         print("未发现 Rkit 的 HY2 跳跃转发规则。")
 
 
-def port_query(port=None):
+def port_query():
     """Show live listeners and firewall configuration without modifying either."""
     queries = [
         ("本机监听端口", ["ss", "-lntu"]),
-        ("UFW", ["ufw", "status", "verbose"]),
         ("firewalld 活动区域", ["firewall-cmd", "--get-active-zones"]),
         ("firewalld 运行时规则", ["firewall-cmd", "--list-all-zones"]),
         ("nftables", ["nft", "-nn", "list", "ruleset"]),
@@ -720,8 +719,6 @@ def port_query(port=None):
                 output = f"查询失败（退出码 {result.returncode}）。"
             else:
                 output = result.stdout.rstrip() or "无输出。"
-                if command[0] == "nft":
-                    show_hy2_redirects(result.stdout, port)
         except Failure as exc:
             output = str(exc)
         outputs.append((label, output))
@@ -769,44 +766,85 @@ def add_manual_port(port, protocol):
     print("AWS 等云端入站规则请通过服务商控制台管理。")
 
 
+def ufw_command(*args):
+    need("ufw")
+    result = run(["env", "LC_ALL=C", "ufw", *args], check=False, timeout=15)
+    if result.returncode:
+        raise Failure(result.stderr.strip() or f"UFW 操作失败（退出码 {result.returncode}）。")
+    return result.stdout.rstrip()
+
+
+def add_ufw_port(port, protocol):
+    port = validate_port(port)
+    if protocol not in ("tcp", "udp"):
+        raise Failure("请选择 TCP 或 UDP。")
+    if not confirm(f"在 UFW 中向所有来源放行 {port}/{protocol}？"):
+        return
+    print(ufw_command("allow", f"{port}/{protocol}"))
+    print(ufw_command("status", "numbered"))
+
+
+def delete_ufw_port():
+    listing = ufw_command("status", "numbered")
+    print(listing)
+    if listing.startswith("Status: inactive"):
+        print("UFW 当前未启用，无法按运行规则编号删除。")
+        return
+    rules = {}
+    for line in listing.splitlines():
+        entry = re.fullmatch(r"\[\s*(\d+)\]\s+(.+)", line.strip())
+        if entry:
+            rules[entry[1]] = entry[2]
+    if not rules:
+        print("没有可编号的 UFW 规则。")
+        return
+    choice = prompt("输入要删除的规则编号（0 返回上一级）", "0")
+    if choice == "0":
+        return
+    rule = rules.get(choice)
+    if not rule or not re.match(r"\d[\d,:]*(?:/(?:tcp|udp))?(?: on \S+)?(?: \(v6\))?\s+ALLOW IN\s", rule):
+        raise Failure("请选择一条按端口设置的入站放行规则。")
+    if not confirm(f"删除 UFW 规则 [{choice}] {rule}？"):
+        return
+    if ufw_command("status", "numbered") != listing:
+        raise Failure("UFW 规则列表已变化，请重新选择编号。")
+    print(ufw_command("--force", "delete", choice))
+    print(ufw_command("status", "numbered"))
+
+
 def firewall_menu():
     while True:
         menu_screen("防火墙管理")
-        print("1 查看本机开放端口和规则  2 添加入站放行端口  3 清理旧版节点自动规则  0 返回上一级")
+        print("1 查看 UFW 规则  2 添加 UFW 放行端口  3 删除 UFW 放行端口")
+        print("4 查看端口现状  0 返回上一级")
         choice = prompt("请选择")
         if choice == "0":
             return
         try:
             if choice == "1":
-                menu_screen("本机端口与防火墙查询")
-                value = prompt("要核对的 HY2 跳跃端口（回车查看全部，0 返回上一级）")
-                if value == "0":
-                    continue
-                port_query(validate_port(value) if value else None)
+                menu_screen("UFW 规则")
+                print(ufw_command("status", "numbered"))
             elif choice == "2":
-                menu_screen("添加入站放行端口")
+                menu_screen("添加 UFW 放行端口")
                 value = prompt("端口（0 返回上一级）")
                 if value == "0":
                     continue
                 port = validate_port(value)
-                protocol = prompt("1 TCP  2 UDP  0 返回上一级","1")
+                protocol = prompt("1 TCP  2 UDP  0 返回上一级", "1")
                 if protocol == "0":
                     continue
-                if protocol not in ("1","2"):
+                if protocol not in ("1", "2"):
                     raise Failure("请选择 TCP 或 UDP。")
-                add_manual_port(port,{"1":"tcp","2":"udp"}[protocol])
+                add_ufw_port(port, {"1":"tcp", "2":"udp"}[protocol])
             elif choice == "3":
-                menu_screen("清理旧版节点自动规则")
-                print("1 Snell  2 HY2  3 VLESS REALITY  0 返回上一级")
-                selected = {"1":"snell","2":"hy2","3":"reality"}.get(prompt("选择协议","0"))
-                if not selected:
-                    continue
-                if confirm(f"清除 {PROTO[selected]} 旧版自动创建的放行规则？"):
-                    sync_firewall(selected)
-                    print("旧版自动规则已清理。")
+                menu_screen("删除 UFW 放行端口")
+                delete_ufw_port()
+            elif choice == "4":
+                menu_screen("查看端口现状")
+                port_query()
             else:
                 continue
-        except (Failure,OSError,ValueError,KeyError) as exc:
+        except (Failure, OSError, ValueError) as exc:
             print("防火墙操作未完成："+str(exc))
         menu_result()
 
