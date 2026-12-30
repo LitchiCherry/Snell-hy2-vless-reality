@@ -2,7 +2,7 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.11** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.12** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 服务器地址识别
 
@@ -20,7 +20,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.11 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.11)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.12 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.12)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -29,9 +29,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.11
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.12
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '9c13ebd2f908ee97766d257738f980c82a75398664d3b4ca345d08ed6c480b06  proxy.py' | sha256sum -c -
+  echo '0c37cf7ecdbb17e08b295b2ac53a35393920d7e908ae7533aee97e8edf85382b  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -50,7 +50,7 @@ Rkit
 
 | 主菜单 | 入站端口 | 特点 |
 | --- | --- | --- |
-| 1 Snell V5/V6 | TCP | 默认 V6，可选 default 或 unshaped。V5 兼容 V4 TCP，不支持 V5 QUIC Proxy Mode |
+| 1 Snell V5/V6 | TCP | 随机 PSK 使用 20 位英文字母和数字。 默认 V6，可选 default 或 unshaped。V5 兼容 V4 TCP，不支持 V5 QUIC Proxy Mode |
 | 2 Hysteria2 | UDP | 自动生成自签证书，无需自有域名。安装时可启用 Salamander 并填写 UDP 跳跃范围 |
 | 3 VLESS REALITY | TCP | 使用 XTLS Vision，自动生成 UUID 和密钥对。需选择合适的目标站点，无需自有域名或证书 |
 | 4 节点配置导出 | — | 选择单个节点或全部托管节点，输出客户端配置 |

@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-2211-validation]
+    branches: [main, rkit-security-220, rkit-2212-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "HY2 跳跃端口输错可重新输入，保留此前填写的安装参数。取消跨度 1000 的上限，按区间检查主端口和已有服务冲突。" \
+            --notes "Snell 随机 PSK 改为 20 位英文字母和数字，与参考安装脚本一致。Loon 导出显式标注 psk=。已有节点凭据保持原值。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

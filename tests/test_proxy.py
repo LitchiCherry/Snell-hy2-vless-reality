@@ -93,6 +93,11 @@ class Regression(unittest.TestCase):
     def test_port_stopped(self):
         with patch.object(m,"listening",return_value=set()),patch.object(m,"ext",return_value=None),patch.object(m,"ownership",return_value=False),patch.object(m,"configured_port",side_effect=lambda p:12345 if p=="snell" else None):
             with self.assertRaises(m.Failure):m.free_port(12345)
+    def test_snell_generated_psk_matches_reference_format(self):
+        with patch("getpass.getpass",return_value=""):
+            psk=m.secret_input("认证密码",m.snell_psk)
+        self.assertRegex(psk,r"^[A-Za-z0-9]{20}$")
+
     def test_snell(self):
         d=dict(port=12345,password="abcdefghijklmnopqrstuvwxyz",version="6",mode="unshaped")
         c=m.snell_config(d)["inbounds"][0]
@@ -153,7 +158,7 @@ class Regression(unittest.TestCase):
         v5=m.mihomo_node("snell",base)
         self.assertEqual(v5["version"],5);self.assertNotIn("mode",v5)
         line=m.loon_node("snell",base)
-        self.assertIn('OpenSnell,[2001:db8::1],12345,"test,password123",version=5',line)
+        self.assertIn('OpenSnell,[2001:db8::1],12345,psk="test,password123",version=5',line)
         v6=dict(base,version="6")
         self.assertEqual("unshaped",m.mihomo_node("snell",v6)["mode"])
         with self.assertRaises(m.Failure):m.loon_node("snell",v6)

@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.11"
+VERSION = "2.2.12"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -267,10 +267,14 @@ def safe_secret(s, minlen=12, maxlen=255):
     if len(s)<minlen or len(s)>maxlen or any(c in s for c in "\r\n\x00"):
         raise Failure(f"密码长度须为 {minlen}–{maxlen} 字符，不允许换行。")
     return s
-def secret_input(label):
+def snell_psk():
+    return "".join(secrets.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789") for _ in range(20))
+
+
+def secret_input(label, generate=None):
     import getpass
     value=getpass.getpass(label+"（回车随机生成）: ")
-    return safe_secret(value or secrets.token_urlsafe(24))
+    return safe_secret(value or (generate() if generate else secrets.token_urlsafe(24)))
 
 def sha(p):
     h=hashlib.sha256()
@@ -668,7 +672,8 @@ def collect(p,b,version):
     elif p=="hy2" and re.fullmatch(r"[0-9.]+",m["server"]):
         m["listen"]="0.0.0.0"
     m.setdefault("clients",[])
-    if p in ("snell","hy2"): m["password"]=secret_input("认证密码")
+    if p=="snell": m["password"]=secret_input("认证密码",snell_psk)
+    elif p=="hy2": m["password"]=secret_input("认证密码")
     if p=="snell":
         if not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 要求字母数字、下划线或短横线。")
         m["mode"]="default"
@@ -1090,7 +1095,7 @@ def modify(p):
     elif k=="2":
         if p=="reality": m["uuid"]=str(uuid.UUID(prompt("新 UUID",str(uuid.uuid4()))))
         else:
-            m["password"]=secret_input("新密码")
+            m["password"]=secret_input("新密码",snell_psk) if p=="snell" else secret_input("新密码")
             if p=="snell" and not re.fullmatch(r"[A-Za-z0-9_-]{12,255}",m["password"]):raise Failure("Snell PSK 格式无效")
     elif k=="5": m["clients"]=client_networks()
     elif k=="3": m["server"]=host(prompt("客户端地址",m["server"]))
@@ -1324,7 +1329,7 @@ def loon_node(p,m):
     if p=="snell":
         v=snell_version(m)
         if v==6:raise Failure("Loon 官方单节点文档仅支持 Snell V4/V5。V6 请改用支持 V6 的 Mihomo，或单独切换 Snell 至 V5。")
-        fields=["OpenSnell",*common,loon_quote(m["password"]),f"version={v}"]
+        fields=["OpenSnell",*common,"psk="+loon_quote(m["password"]),f"version={v}"]
         if m.get("obfs_mode")=="http":fields.append("obfs=http")
     elif p=="hy2":
         fields=["Hysteria2",*common,loon_quote(m["password"]),f"sni={m['sni']}",
