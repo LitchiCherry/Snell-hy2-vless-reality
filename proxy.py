@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.9"
+VERSION = "2.2.10"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -181,7 +181,7 @@ def prompt(s, default=None):
     return input(s+suffix+": ").strip() or (str(default) if default is not None else "")
 def confirm(s):
     while True:
-        answer = prompt(s + " [Y/n]").lower()
+        answer = prompt(s + " [y/n]").lower()
         if answer in ("", "y", "n"):
             return answer != "n"
         print("请输入 y 或 n。")
@@ -667,7 +667,10 @@ def collect(p,b,version):
     elif p=="hy2":
         m["sni"]="www.bing.com"
         m["obfs"]=secret_input("可选 Salamander 密码") if confirm("是否单独开启 Salamander") else None
-        m["hop"]=None
+        first = prompt("UDP 跳跃起始端口（回车跳过）")
+        m["hop"] = read_hopping_range(m, first) if first else None
+        if m["hop"]:
+            m["hop_owned"] = True
     else:
         m["target"]=host(prompt("REALITY 目标站点（不是你的自有域名）","www.debian.org"))
         m["target_port"]=validate_port(prompt("目标 TLS 端口",443));m["sni"]=m["target"]
@@ -1029,7 +1032,11 @@ def new_install(p):
     with tempfile.TemporaryDirectory() as t:
         tmp=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tmp)
         m=collect(p,tmp,version)
-        if not confirm(f"安装 {PROTO[p]}（sing-box {CORE_VERSION}）到端口 {m['port']}？"): return
+        hopping = ""
+        if p == "hy2" and m.get("hop"):
+            lo, hi = m["hop"]
+            hopping = f"，UDP 跳跃 {lo}-{hi}"
+        if not confirm(f"安装 {PROTO[p]} 到端口 {m['port']}{hopping}？"): return
         free_port(m["port"])
         try:
             mkdir(cfgdir(p));mkdir(bindir(p));copy(tmp,binary(p),0o755)
@@ -1047,6 +1054,8 @@ def new_install(p):
             run(["systemctl","daemon-reload"],check=False)
             raise
     print("安装完成。")
+    if p=="hy2":
+        print("可在 HY2 菜单选 9 修改 UDP 跳跃端口。")
     network_notice(p,m)
     print("凭据已隐藏，需要时请选择节点配置导出。")
 
@@ -1500,19 +1509,31 @@ def network_hook(p,up):
             raise
 
 
+def read_hopping_range(node, first):
+    lo = validate_port(first)
+    hi = validate_port(prompt("UDP 跳跃结束端口"))
+    if lo > hi or hi - lo > 1000:
+        raise Failure("端口区间错误或跨度超过 1000。")
+    if lo <= node["port"] <= hi:
+        raise Failure("跳跃范围不能包含主端口。")
+    need("nft")
+    used_ports = listening()
+    for port in range(lo, hi + 1):
+        free_port(port, ignore_hop=True, used_ports=used_ports)
+    table = run(["nft", "list", "table", "inet", "shv_hy2"], check=False)
+    if table.returncode == 0 and not node.get("hop_owned"):
+        raise Failure("存在同名 nft 表，不覆盖。")
+    return [lo, hi]
+
+
 def set_hopping():
     p="hy2"
     if not owned(p):raise Failure("需要脚本管理的 HY2。")
     require_upgrade(p)
-    need("nft");m=json.loads(meta(p).read_text());old=m.copy()
+    m = read_meta(p)
     if confirm("开启 HY2 端口跳跃？"):
-        lo=validate_port(prompt("起始端口"));hi=validate_port(prompt("结束端口"))
-        if lo>hi or hi-lo>1000:raise Failure("端口区间错误或跨度超过 1000。")
-        if lo<=m["port"]<=hi:raise Failure("跳跃范围不能包含主端口。")
-        used_ports=listening()
-        for n in range(lo,hi+1):free_port(n,ignore_hop=True,used_ports=used_ports)
-        if run(["nft","list","table","inet","shv_hy2"],check=False).returncode==0 and not m.get("hop_owned"):raise Failure("存在同名 nft 表，不覆盖。")
-        m["hop"]=[lo,hi];m["hop_owned"]=True
+        m["hop"] = read_hopping_range(m, prompt("UDP 跳跃起始端口"))
+        m["hop_owned"] = True
     elif m.get("hop"):m["hop"]=None
     else:return
     if not confirm("更新 HY2 跳跃转发规则？"):return
@@ -1675,7 +1696,10 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         menu_screen(PROTO[p])
-        print("1 安装\n2 节点配置导出\n3 修改配置\n4 内核更新/切换\n5 服务与日志\n6 备份\n7 恢复\n8 卸载\n9 端口跳跃（HY2）\n10 迁移旧服务\n11 同步节点网络规则\n0 返回上一级")
+        print("1 安装\n2 节点配置导出\n3 修改配置\n4 内核更新/切换\n5 服务与日志\n6 备份\n7 恢复\n8 卸载")
+        if p=="hy2":
+            print("9 设置 UDP 跳跃端口")
+        print("10 迁移旧服务\n11 同步节点网络规则\n0 返回上一级")
         k=prompt("选项")
         try:
             if k=="1":new_install(p)

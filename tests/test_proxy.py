@@ -40,8 +40,9 @@ class Regression(unittest.TestCase):
 
     def test_confirmation_default_yes(self):
         for answer, expected in (("", True), ("y", True), ("n", False)):
-            with patch.object(m,"prompt",return_value=answer):
+            with patch.object(m,"prompt",return_value=answer) as prompt:
                 self.assertEqual(m.confirm("继续？"),expected)
+                prompt.assert_called_once_with("继续？ [y/n]")
 
     def test_rkit_collision(self):
         with tempfile.TemporaryDirectory() as d, patch.object(m,"SHORTCUT",Path(d)/"Rkit"):
@@ -176,6 +177,23 @@ class Regression(unittest.TestCase):
         self.assertIn('public-key="'+"a"*43+'"',line);self.assertNotIn(real["private"],text+line)
         self.assertIn("transport=tcp,flow=xtls-rprx-vision",line)
         with self.assertRaises(m.Failure):m.loon_quote('unsupported"quote')
+    def test_collect_hy2_hopping_for_install_and_export(self):
+        with patch.object(m,"choose_port",return_value=443), patch.object(
+            m,"server_address",return_value="8.8.8.8"
+        ), patch.object(m,"secret_input",return_value="test-password"), patch.object(
+            m,"confirm",return_value=False
+        ), patch.object(m,"prompt",side_effect=["38400","38405"]), patch.object(m,"need"), patch.object(
+            m,"listening",return_value=set()
+        ), patch.object(m,"free_port") as free, patch.object(
+            m,"run",return_value=SimpleNamespace(returncode=1)
+        ), patch.object(m,"certificate_pin",return_value="a"*64):
+            node=m.collect("hy2",None,"2")
+            self.assertEqual(node["hop"],[38400,38405])
+            self.assertIn("udp dport 38400-38405 redirect to :443",m.hopping_rules(node))
+            self.assertEqual(m.mihomo_node("hy2",node)["ports"],"38400-38405")
+            self.assertIn('server-ports="38400:38405"',m.loon_node("hy2",node))
+            self.assertEqual([call.args[0] for call in free.call_args_list],list(range(38400,38406)))
+
     def test_save_hopping_and_export(self):
         with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
             stack.enter_context(patch.object(m,"ROOT",Path(tmp)))
@@ -196,6 +214,12 @@ class Regression(unittest.TestCase):
             m.export_menu();out.assert_called_once_with([("snell",rec)],"loon")
         with patch.object(m,"prompt",side_effect=["1","y","0"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
             m.export_menu("snell");out.assert_called_once_with([("snell",rec)],"mihomo")
+    def test_hy2_menu_exposes_hopping_option(self):
+        with patch.object(m,"prompt",side_effect=["9","0"]), patch.object(m,"set_hopping") as hopping, patch("builtins.print") as output:
+            m.menu_protocol("hy2")
+        output.assert_any_call("9 设置 UDP 跳跃端口")
+        hopping.assert_called_once_with()
+
     def test_export_back_redraws_parent(self):
         with patch.object(m,"prompt",side_effect=["2","0","0"]), patch.object(m,"menu_screen") as screen:
             m.export_menu()
@@ -355,6 +379,7 @@ class ServerAddressTests(unittest.TestCase):
 
     def test_hy2_v6(self):
         self.route.side_effect=[None,"2606:4700:4700::1111"]
+        self.prompt.side_effect=[""]
         with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",side_effect=AssertionError("unexpected source prompt")),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",side_effect=[True,False]):
             info=m.collect("hy2",None,"2")
         self.assertEqual(info["clients"],[])

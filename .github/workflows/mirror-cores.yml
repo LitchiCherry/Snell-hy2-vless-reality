@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-229-validation]
+    branches: [main, rkit-security-220, rkit-2210-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "所有编号菜单统一竖排，每个选项独占一行。适用于防火墙、TCP/UDP 选择、协议管理、节点导出、服务与日志及 BBR 等菜单。" \
+            --notes "统一使用小写 y/n 确认提示，回车仍默认确认。HY2 安装时可直接填写 UDP 跳跃范围，安装后仍可从 HY2 子菜单修改。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
