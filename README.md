@@ -2,7 +2,7 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.15** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.16** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 参考项目与来源
 
@@ -14,7 +14,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 | BBR + FQ | [vasma](https://github.com/mack-a/v2ray-agent) · [ylx2016/Linux-NetSpeed](https://github.com/ylx2016/Linux-NetSpeed) | 参考推荐的 BBR 与 FQ 组合 |
 | 核心与客户端 | [sing-box](https://github.com/SagerNet/sing-box) · [Mihomo 文档](https://wiki.metacubex.one/config/proxies/) · [Loon 节点文档](https://nsloon.app/docs/Node/) | 服务端使用 sing-box，节点导出按客户端字段生成 |
 
-上述脚本是设计参考。Rkit 安装时从固定发布资源获取 sing-box 核心。核心对应源码、修改和许可见 [第三方声明](THIRD_PARTY_NOTICES)。
+上述脚本和文档仅供参考。Rkit 安装所需的管理脚本、四架构核心、源码和构建依赖都由本仓库的 Releases 提供。核心对应源码、修改和许可见 [第三方声明](THIRD_PARTY_NOTICES)。
 
 ## 服务器地址识别
 
@@ -34,7 +34,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.15 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.15)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.16 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.16)。管理包包含脚本、资源清单、文档和测试。在线安装会从本仓库获取对应架构的核心。离线部署见下方说明。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -43,9 +43,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.15
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.16
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '2228f359a0e89610b79f98bda7ec3576e0223f57541f69464182aa96b5849a99  proxy.py' | sha256sum -c -
+  echo 'be8d7698efa08e22c5534ad6365f0a7714db47467b1ccea3435949f97fa2bc95  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -130,9 +130,21 @@ HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 新备份只包含节点数据和必要的证书密钥。独立校验索引位于 /etc/shv-proxy/.snapshots/，异地备份需同时保管该目录，限制访问权限。恢复会验证数据，使用校验后的固定核心重新生成配置和服务。旧版未登记校验值的备份保留，但不能自动恢复。校验索引不能防御已掌握主机 root 权限的攻击者。
 
+## 发布资源与离线使用
+
+[最新版脚本](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest)与[固定核心资源](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1)都在本仓库。固定核心发布需要保留，安装程序会校验四种架构核心归档的 SHA-256。
+
+离线部署时，将安装脚本和对应架构的核心归档复制到 VPS，在已安装系统工具的前提下执行：
+
+```bash
+SHV_ASSET_DIR=/path/to/local/assets RKIT_NO_IP_LOOKUP=1 python3 -I proxy.py
+```
+
+如果公网 IP 无法从 SSH 或本机路由识别，可以手动输入。HY2 的证书在本机生成。REALITY 仍需要能访问所选握手目标。Python、systemd、OpenSSL 和网络工具由操作系统提供。
+
 ## 构建与安全验证
 
-基于 sing-box 1.14.12 的 [定制构建](ci/build-core.sh) 更新依赖并仅启用需要的特性。归档和对应源码按 SHA-256 固定。四个架构的模块清单随核心发布。对照 2026-12-16 的 Go 公告库快照，原报告的 38 条依赖版本匹配均未再命中。此结果不涵盖之后的公告或未知问题。
+基于 sing-box 1.14.12 的 [定制构建](ci/build-core.sh) 更新依赖并仅启用需要的特性。归档和对应源码按 SHA-256 固定。四个架构的模块清单随核心发布。离线源码包含 Go 的 vendor 目录、许可证和构建入口。安装好 Go 1.26.12 后运行 `bash ci/build-core.sh amd64 /path/to/offline-source.tar.gz`。省略第二个参数时，脚本从本仓库下载源码包。构建阶段关闭 Go 的外部模块下载。对照 2026-12-16 的 Go 公告库快照，原报告的 38 条依赖版本匹配均未再命中。此结果不涵盖之后的公告或未知问题。
 
 ## 文件与验证
 

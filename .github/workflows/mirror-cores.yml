@@ -1,7 +1,7 @@
-name: Rkit security build
+name: Validate and release Rkit
 on:
   push:
-    branches: [main, rkit-security-220, rkit-2215-validation]
+    branches: [main, rkit-security-220, rkit-localized-release]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -10,61 +10,29 @@ concurrency:
   group: rkit-${{ github.ref }}
   cancel-in-progress: false
 jobs:
-  core:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [amd64, arm64, '386', armv7]
-    steps:
-      - name: Fetch build recipe
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir ci
-          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/ci/build-core.sh?ref=$GITHUB_SHA" > ci/build-core.sh
-      - run: bash ci/build-core.sh ${{ matrix.arch }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: core-${{ matrix.arch }}
-          path: dist/
-          if-no-files-found: error
-
   validate:
-    needs: core
-    if: always() && (needs.core.result == 'success' || needs.core.result == 'skipped')
     permissions:
       contents: read
       actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - name: Use existing pinned release when available
-        id: existing
-        if: github.event_name == 'push'
+      - name: Download pinned core files from this repository
+        id: core
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=sing-box-1.14.12-rkit.1
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --pattern '*.modules' --dir dist
-            echo "found=yes" >> "$GITHUB_OUTPUT"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --pattern '*.modules' --dir dist
+          if test -s dist/sing-box-1.14.12-rkit.1-offline-source.tar.gz; then
+            echo "offline=yes" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: github.event_name == 'push' && steps.existing.outputs.found != 'yes'
+        if: steps.core.outputs.offline != 'yes'
         with:
-          run-id: 52535337822
+          run-id: 52921416118
           github-token: ${{ github.token }}
-          pattern: core-*
-          merge-multiple: true
-          path: dist
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: github.event_name == 'workflow_dispatch'
-        with:
-          pattern: core-*
-          merge-multiple: true
+          name: rkit-offline-core
           path: dist
       - name: Fetch exact manager and tests
         env:
@@ -77,6 +45,9 @@ jobs:
       - name: Verify four archives, source and locked dependency list
         run: |
           jq -r '(.assets + .sources)[] | .sha256 + "  dist/" + .name' assets.lock.json | sha256sum -c -
+          tar -tzf dist/sing-box-1.14.12-rkit.1-offline-source.tar.gz > offline-files
+          grep -Fx source/RKIT-BUILD.sh offline-files
+          grep -Fx source/vendor/modules.txt offline-files
           for arch in amd64 arm64 386 armv7; do
             awk '$1=="dep"{print $2,$3}' dist/$arch.modules | LC_ALL=C sort > versions
             echo "d4ea70670fa52ba52de81c3f6a5b89af623ae35bc675a939323b0d0b1e7ee458  versions" | sha256sum -c -
@@ -101,11 +72,12 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           package="Rkit-v$version"
           mkdir -p "$package/ci" "$package/tests"
-          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py ci/build-core.sh tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
+          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py ci/build-core.sh ci/compile-core.sh tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
             gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" > "$package/$f"
             test -s "$package/$f"
           done
           cmp proxy.py "$package/proxy.py"
+          tar -xOzf dist/sing-box-1.14.12-rkit.1-offline-source.tar.gz source/RKIT-BUILD.sh | cmp - "$package/ci/compile-core.sh"
           grep -F "$(sha256sum proxy.py)" "$package/README.md"
           cp "$package"/{proxy.py,assets.lock.json,THIRD_PARTY_NOTICES} dist/
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "dist/$package.tar.gz" "$package"
@@ -131,7 +103,7 @@ jobs:
         with:
           name: verified-release
           path: release
-      - name: Verify locked files and publish without replacing previous releases
+      - name: Publish verified assets and prune superseded releases
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -143,12 +115,12 @@ jobs:
           jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -
           repo=$GITHUB_REPOSITORY
           core="$(jq -r .mirror_tag ../lock)"
-          if ! gh release view "$core" --repo "$repo" >/dev/null 2>&1; then
-            gh release create "$core" --repo "$repo" --target "$GITHUB_SHA" --latest=false \
-              --title "Rkit patched sing-box 1.14.12-rkit.1" \
-              --notes "Modified GPL-3.0-or-later builds. Corresponding source includes dependency revisions and RKIT-BUILD.sh. See THIRD_PARTY_NOTICES for upstream revision and license." \
-              sing-box-*.tar.gz *.modules assets.lock.json THIRD_PARTY_NOTICES
+          archive="$(jq -er '.sources[] | select(.kind=="offline-build") | .name' ../lock)"
+          gh release view "$core" --repo "$repo" --json assets > ../core-assets
+          if ! jq -e --arg name "$archive" 'any(.assets[]; .name==$name)' ../core-assets >/dev/null; then
+            gh release upload "$core" --repo "$repo" "$archive"
           fi
+          gh release upload "$core" --repo "$repo" --clobber assets.lock.json THIRD_PARTY_NOTICES
           mkdir ../published
           gh release download "$core" --repo "$repo" --pattern '*.tar.gz' --dir ../published
           (cd ../published && jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -)
@@ -158,11 +130,24 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
           sha256sum -c SHA256SUMS
-          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-            echo "Existing release will not be overwritten."
-            exit 0
+          if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
+              --title "Rkit $tag" \
+              --notes "安装脚本与四架构核心由本仓库发布。提供含 Go 依赖的离线源码包和构建脚本。详细安装说明及 SHA-256 见仓库首页。" \
+              proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
-          gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
-            --title "Rkit $tag · 安全加固版" \
-            --notes "支持使用 rkit 或 Rkit 打开同一个菜单。更新时补建小写入口，保留已有同名程序，卸载时清理脚本自身的入口。" \
-            proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
+          mkdir ../published-manager
+          gh release download "$tag" --repo "$repo" --pattern proxy.py --pattern SHA256SUMS --pattern "Rkit-$tag.tar.gz" --dir ../published-manager
+          cmp SHA256SUMS ../published-manager/SHA256SUMS
+          (cd ../published-manager && sha256sum -c SHA256SUMS)
+          if [[ "$tag" == v2.2.16 ]]; then
+            gh api "repos/$repo/releases/latest" --jq .tag_name | grep -Fx "$tag"
+            gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' > ../release-tags
+            # One-time cleanup of the reviewed list. Keep the current release and core, and retain Git tags.
+            for old in v2.1.1 v2.2.{0..15} sing-box-1.14.11 cores-2026-12-28; do
+              if grep -Fxq "$old" ../release-tags; then
+                gh release delete "$old" --repo "$repo" --yes
+                echo "Removed old release: $old"
+              fi
+            done
+          fi

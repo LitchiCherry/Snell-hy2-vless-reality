@@ -45,6 +45,12 @@
       "name": "sing-box-1.14.12-rkit.1-source.tar.gz",
       "sha256": "ffd8d51e0b2f6f1d071b7313df84d487bc169c9456cdb42b5828060fae2a0ec8",
       "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-source.tar.gz"
+    },
+    {
+      "kind": "offline-build",
+      "name": "sing-box-1.14.12-rkit.1-offline-source.tar.gz",
+      "sha256": "a1e9d4d92c19c1dbd436342b9f27650d8de0d77f73335e8c2beebf419eecc356",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-offline-source.tar.gz"
     }
   ]
 }

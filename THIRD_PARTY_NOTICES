@@ -7,14 +7,19 @@ Corresponding source and builds:
 https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1
 
 Changes by Rkit, 2026-12-29: dependency revisions in go.mod/go.sum, reduced
-compile-time feature set, explicit Rkit build/version identification. No
-upstream Go source changes. The source archive includes the build script
-RKIT-BUILD.sh and Go module manifests. See ci/build-core.sh for exact
-toolchain, dependency revisions, source checksum, flags and packaging.
-On Linux with Go toolchain download enabled, bash and GNU tar, place that
-script at ci/build-core.sh in an empty working directory and run
-bash ci/build-core.sh amd64 (or arm64, 386, armv7) to build from the
-pinned upstream source. Go verifies module downloads via sum.golang.org.
+compile-time feature set, and explicit Rkit build/version identification.
+The offline source archive published by this repository includes the
+corresponding source, vendored Go packages and their licenses, and the
+RKIT-BUILD.sh recipe. The historical source snapshot is also available.
+See assets.lock.json for the checksums.
+
+With Go 1.26.12 already installed, run:
+  bash ci/build-core.sh amd64 /path/to/offline-source.tar.gz
+Other targets: arm64, 386, armv7. If the archive argument is omitted,
+the wrapper first looks locally and then downloads the pinned archive
+from this repository. Compilation uses vendor mode with the Go proxy
+and VCS download disabled. Rebuilds may differ byte-for-byte from the
+published binaries, whose SHA-256 digests are locked independently.
 
 No standalone Snell, Hysteria, Xray or third-party installers run during
 deployment. System tools are provided by the host operating system.

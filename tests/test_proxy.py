@@ -105,6 +105,15 @@ class Regression(unittest.TestCase):
             self.assertRegex(a["sha256"],r"^[0-9a-f]{64}$")
             self.assertTrue(a["mirror"])
             self.assertEqual(a["protocol"],"sing-box")
+    def test_download_assets_pinned_to_this_repository(self):
+        prefix=f"https://github.com/{m.REPO}/releases/download/{m.LOCK['mirror_tag']}/"
+        assets=m.LOCK["assets"]+m.LOCK["sources"]
+        for asset in assets:
+            self.assertEqual(asset["url"],prefix+asset["name"])
+            self.assertRegex(asset["sha256"],r"^[0-9a-f]{64}$")
+        archives=[entry for entry in assets if entry.get("kind")=="offline-build"]
+        self.assertEqual(len(archives),1)
+
     def test_arch(self):
         self.assertEqual(m.CORE_VERSION,m.asset(arch="amd64")["version"])
         with self.assertRaises(m.Failure):m.asset(arch="unsupported")
