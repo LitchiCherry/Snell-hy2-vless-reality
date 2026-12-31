@@ -2,25 +2,39 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.12** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.13** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+
+## 参考项目与来源
+
+| 功能 | 参考来源 | Rkit 中的用途 |
+| --- | --- | --- |
+| Snell | [yaog6700-bit/snell-v6](https://github.com/yaog6700-bit/snell-v6) | 参考 Snell 安装交互和 20 位随机 PSK |
+| Hysteria2 | [YGKKK sing-box-yg](https://github.com/yonggekkk/sing-box-yg) · [Hysteria-yg](https://github.com/yonggekkk/Hysteria-yg) | 参考无自有域名的自签证书、www.bing.com SNI 与 UDP 跳跃 |
+| VLESS REALITY | [mack-a/v2ray-agent（vasma）](https://github.com/mack-a/v2ray-agent) | 参考无自有域名的 TCP + REALITY + XTLS Vision 配置和客户端字段 |
+| BBR + FQ | [vasma](https://github.com/mack-a/v2ray-agent) · [ylx2016/Linux-NetSpeed](https://github.com/ylx2016/Linux-NetSpeed) | 参考推荐的 BBR 与 FQ 组合 |
+| 核心与客户端 | [sing-box](https://github.com/SagerNet/sing-box) · [Mihomo 文档](https://wiki.metacubex.one/config/proxies/) · [Loon 节点文档](https://nsloon.app/docs/Node/) | 服务端使用 sing-box，节点导出按客户端字段生成 |
+
+上述脚本是设计参考。Rkit 安装时从固定发布资源获取 sing-box 核心。核心对应源码、修改和许可见 [第三方声明](THIRD_PARTY_NOTICES)。
 
 ## 服务器地址识别
 
 新建节点时优先读取 SSH 连接的服务器端公网 IP，再查本机路由选用的公网源地址。仅检测到非公网路由时，若安装了 curl，会通过 HTTPS 向 ipify 查询出口 IP，不发送节点凭据。设置环境变量 RKIT_NO_IP_LOOKUP=1 可跳过外部查询。检测成功时显示公网 IP，回车确认，失败时按回车重新检测或输入服务器公网 IP、域名。新装 HY2 使用 www.bing.com 作为自签证书名称和 SNI。已有节点保留原证书和名称。
 
-出口 IP 可能与入站地址不同，特别是 NAT、多网卡和端口映射环境。可用协议子菜单「3 修改 → 3 客户端连接地址」更正。已有节点和域名不会自动覆盖。
+出口 IP 可能与入站地址不同，特别是 NAT、多网卡和端口映射环境。首次安装时可拒绝识别结果，再手动输入实际入站地址。已有节点的地址会保留。
 
 ## 从旧版升级
 
 **请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，逐个进入已托管协议的 **4 更新核心**，选择原协议版本。每次只重启当前节点，确认可用后再升级下一个。旧服务在升级前仍按原权限运行。
 
-外部 Snell 可继续独立使用。选择 10 迁移时需要手动提供旧协议版本，Rkit 不执行旧程序探测版本。不会自动迁移或替换外部服务。
+外部 Snell 可继续独立使用。外部或早期版本的节点请用原工具管理。
 
 ## 快速开始
 
+菜单以 0 返回。安装或修改时，标有「0 取消」的输入可取消当前操作。无效值会在原步骤提示重输。安装先显示摘要，只确认一次是否部署。修改节点时，有效输入会直接保存。新装节点会检查服务已运行并开启开机启动。HY2 要关闭端口跳跃时，请在 HY2 跳跃菜单明确选择关闭。
+
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.12 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.12)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.13 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.13)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -29,12 +43,14 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.12
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.13
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '0c37cf7ecdbb17e08b295b2ac53a35393920d7e908ae7533aee97e8edf85382b  proxy.py' | sha256sum -c -
+  echo '9af6d9067bb0aef1d392351ce39a78cbae6fceb7b3606d737164683f7850de34  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
+
+主菜单会用边框单独显示协议状态。在支持颜色的终端中，运行中的状态文字为绿色。设置 NO_COLOR 可关闭颜色。
 
 首次进入菜单时自动安装到 `/usr/local/bin/Rkit`。此时尚未创建节点。选择协议，再选 **1 安装**，按提示设置端口和连接地址。以后登录 VPS 直接输入以下命令，注意大写 R。
 
@@ -44,19 +60,20 @@ Rkit
 
 - 查看节点状态用 `Rkit --status`，查看脚本版本用 `Rkit --version`。
 - 更新管理脚本可重新执行上面的下载命令。已有同名第三方程序时会拒绝覆盖。若 PATH 未包含安装目录，请使用完整路径。
-- 从旧版升级后，兼容的已有节点会更新服务钩子，现有服务继续运行。如使用 UFW，可在主菜单 **7 防火墙管理 → 3 删除 UFW 放行端口** 按编号删除选定规则。更新脚本不会自动迁移旧服务或替换节点核心。
+- 从旧版升级后，兼容的已有节点会更新服务钩子，现有服务继续运行。如使用 UFW，可在主菜单 **7 防火墙管理 → 3 删除 UFW 放行端口** 按编号删除选定规则。管理脚本更新与节点核心更新是独立操作。
 
 ## 协议选择
 
 | 主菜单 | 入站端口 | 特点 |
 | --- | --- | --- |
-| 1 Snell V5/V6 | TCP | 随机 PSK 使用 20 位英文字母和数字。 默认 V6，可选 default 或 unshaped。V5 兼容 V4 TCP，不支持 V5 QUIC Proxy Mode |
+| 1 Snell V5/V6 | TCP | 随机 PSK 使用 20 位英文字母和数字。 默认 V5，V6 可选 default 或 unshaped。V5 兼容 V4 TCP，不支持 V5 QUIC Proxy Mode |
 | 2 Hysteria2 | UDP | 自动生成自签证书，无需自有域名。安装时可启用 Salamander 并填写 UDP 跳跃范围 |
 | 3 VLESS REALITY | TCP | 使用 XTLS Vision，自动生成 UUID 和密钥对。需选择合适的目标站点，无需自有域名或证书 |
-| 4 节点配置导出 | — | 选择单个节点或全部托管节点，输出客户端配置 |
+| 4 查看节点配置 | — | 选择单个节点或全部托管节点，直接输出 Mihomo 和 Loon 配置，完成后退出菜单 |
 | 5 BBR 加速管理 | — | 查看、开启或关闭系统默认 TCP BBR |
-| 6 清理 Rkit 节点 | — | 选择托管节点卸载并保留备份 |
+| 6 删除已部署节点 | — | 选择托管节点，取消开机启动并删除配置，保留备份 |
 | 7 防火墙管理 | — | 查询 UFW 规则，添加 TCP/UDP 放行，按编号删除放行规则；选项 4 查看端口现状，显示本机监听和其他防火墙规则 |
+| 8 卸载本脚本服务并删除所有节点 | — | 两次确认后删除所有 Rkit 节点及快捷命令，保留备份和外部服务 |
 | 0 退出 | — | 退出菜单，已运行的服务保持运行 |
 
 每个协议可托管一个节点。请选择互不冲突的端口，脚本也会检查已停止节点的预留端口和 HY2 跳跃范围。
@@ -67,24 +84,22 @@ Rkit
 
 BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件。已有连接和监听器可能保留原算法。HY2 的 UDP 入站不直接使用 TCP BBR。脚本调整系统默认队列，不强制替换现有网卡队列，不重启服务或更换内核。
 
-参考 [vasma](https://github.com/mack-a/v2ray-agent) 推荐的原版 BBR + FQ 组合，由 Rkit 本地实现。确认开启后，必要时尝试加载 tcp_bbr 和 sch_fq。Rkit 在 /etc/sysctl.d/99-zz-rkit-bbr.conf 记录算法和队列的原值及目标值。关闭时恢复原队列和原非 BBR 算法，恢复到原值时删除该文件。若系统原本已启用 BBR，首次关闭优先选 cubic，其次选 reno。关闭不会卸载内核模块。其他启动配置可能覆盖设置，重启后请再次查询。
+参考 [vasma](https://github.com/mack-a/v2ray-agent) 推荐的原版 BBR + FQ 组合，由 Rkit 本地实现。确认开启后，必要时尝试加载 tcp_bbr 和 sch_fq。Rkit 在 /etc/sysctl.d/99-zz-rkit-bbr.conf 记录算法和队列的原值及目标值。关闭时恢复原队列和原非 BBR 算法，并保存关闭状态。若系统原本已启用 BBR，首次关闭优先选 cubic，其次选 reno。关闭不会卸载内核模块。设置后会启用 rkit-bbr.service，在开机加载系统 sysctl 后应用保存的值。
 
 ### 节点管理
 
 | 选项 | 操作 | 选项 | 操作 |
 | --- | --- | --- | --- |
 | 1 | 安装 | 6 | 备份当前节点 |
-| 2 | 导出节点配置 | 7 | 从备份恢复 |
-| 3 | 修改端口、认证信息、地址或协议设置 | 8 | 卸载当前节点并保留备份 |
-| 4 | 更新固定核心或切换 Snell 版本 | 9 | 配置 HY2 端口跳跃 |
-| 5 | 启停、重启、查看状态和日志 | 10 | 显式迁移支持的旧服务 |
-| 0 | 返回 | 11 | 重新同步节点的来源限制和跳跃转发 |
-
-迁移前请保留独立的 SSH 登录方式。选项 10 支持旧版托管节点和脚本能识别的标准外部 Snell 安装。遇到自定义布局时请先核对配置，切勿直接删除旧服务。
+| 2 | 查看节点配置 | 7 | 从备份恢复 |
+| 3 | 修改端口、认证信息、来源 IP 限制或协议设置 | 8 | 取消开机启动并删除当前节点配置，保留备份 |
+| 4 | 更新固定核心或切换 Snell 版本 | 9 | 配置 HY2 端口跳跃（仅 HY2） |
+| 5 | 启停、重启、查看状态和日志 | 9 或 10 | 同步节点网络规则（HY2 为 10） |
+| 0 | 返回 | | |
 
 ### 导出到客户端
 
-主菜单选 **4**，选择节点后可输出 Mihomo YAML、Loon 单行文本、两者一起，或 HY2 / REALITY 分享 URI。复制到对应客户端的代理配置中。Snell V6 不提供 Loon 导出，可使用支持 V6 的 Mihomo 或将节点切换到 V5。
+安装成功后会直接显示 Mihomo YAML 和 Loon 节点文本。主菜单选 **4** 再选择节点，或在协议菜单选 **2**，会显示两种配置并退出菜单。Snell V6 的 Loon 导出不受支持，可将节点切到 V5。
 
 导出结果含连接凭据，请勿公开截图或粘贴到 Issue。HY2 请保留证书指纹和 SNI，REALITY 客户端只需要公钥。
 
@@ -92,7 +107,7 @@ HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 ## 防火墙与云安全组
 
-新装节点默认允许所有来源，仍要求节点认证。迁移、升级和恢复会沿用已有的来源设置。可通过 **3 修改 → 5 客户端来源限制** 填写 IP 或 CIDR，多个地址用英文逗号分隔，输入 all 可取消限制。
+安装时可填写来源 IP 或 CIDR，多个地址用英文逗号分隔。回车或输入 all 表示允许所有来源，节点认证仍然必需。已安装节点可通过 **3 修改 → 3 修改访问来源 IP 限制** 调整。
 
 来源限制由独立 nftables 输入链和 sing-box 路由共同执行。如需开放端口，可以按端口和协议主动添加本机入站放行。云安全组单独管理。代理出站默认拒绝私网、回环、链路本地和常见云元数据地址。此策略可能影响访问自建内网服务。
 
@@ -111,7 +126,7 @@ HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 ## 权限与备份
 
-每个服务由 systemd 分配独立非 root 用户，仅读取自身运行凭据。管理器及防火墙钩子需要 root。安装、修改和迁移结束时不打印密码，明确确认导出后才显示。HY2 优先使用支持指纹验证的客户端；不支持固定指纹时不要关闭证书检查。
+每个服务由 systemd 分配独立非 root 用户，仅读取自身运行凭据。管理器及防火墙钩子需要 root。安装成功和查看节点配置会显示客户端凭据，操作时请勿共享终端画面。HY2 优先使用支持指纹验证的客户端；不支持固定指纹时不要关闭证书检查。
 
 新备份只包含节点数据和必要的证书密钥。独立校验索引位于 /etc/shv-proxy/.snapshots/，异地备份需同时保管该目录，限制访问权限。恢复会验证数据，使用校验后的固定核心重新生成配置和服务。旧版未登记校验值的备份保留，但不能自动恢复。校验索引不能防御已掌握主机 root 权限的攻击者。
 

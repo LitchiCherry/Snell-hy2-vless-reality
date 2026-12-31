@@ -18,22 +18,22 @@ if __name__ == "__main__":
     for p in ("snell","hy2","reality"):
         if any(f.exists() for f in (m.cfgdir(p),m.unitpath(p),m.bindir(p))):
             raise SystemExit("test requires a clean machine")
-        def collect(proto,exe,version):
+        def collect(proto,version):
             info=dict(backend="sing-box",version=version,core_version=m.CORE_VERSION,
                       port={"snell":39171,"hy2":39172,"reality":39173}[proto],
                       password=secrets.token_urlsafe(24),listen="127.0.0.1",server="127.0.0.1",
                       sni="localhost",mode="default",clients=["127.0.0.1/32"])
             if proto=="reality":
-                info["private"],info["public"]=m.reality_key(exe)
-                info.update(target="localhost",target_port=443,uuid=str(m.uuid.uuid4()),shortid=secrets.token_hex(8))
+                info.update(target="localhost",target_port=443)
             if proto=="hy2":
                 for n in (39174,39175):m.free_port(n)
                 info.update(hop=[39174,39175],hop_owned=True)
             return info
         unit=m.service(p)
-        with patch.object(m,"collect",side_effect=collect),patch.object(m,"confirm",return_value=True),patch.object(m,"prompt",return_value="6"):
+        with patch.object(m,"export_nodes"),patch.object(m,"collect",side_effect=collect),patch.object(m,"confirm",return_value=True),patch.object(m,"prompt",return_value="6"):
             try:
                 m.new_install(p)
+                assert m.run(["systemctl","is-enabled",unit]).stdout.strip()=="enabled"
                 pid=int(m.run(["systemctl","show",unit,"-p","MainPID","--value"]).stdout)
                 uid=Path(f"/proc/{pid}").stat().st_uid
                 assert uid!=0
@@ -48,3 +48,18 @@ if __name__ == "__main__":
             except Exception:
                 m.run(["journalctl","--no-pager","-u",unit,"-n","30"],check=False,capture=False)
                 raise
+    # Re-run the enabled boot oneshot on the disposable VM and verify its settings.
+    if m.BBR_FILE.exists() or (m.UNIT/m.BBR_UNIT).exists():
+        raise SystemExit("BBR test requires a clean machine")
+    baseline=m.bbr_values()
+    with patch.object(m,"confirm",return_value=True):
+        try:
+            m.set_bbr(False)
+            assert m.run(["systemctl","is-enabled",m.BBR_UNIT]).stdout.strip()=="enabled"
+            m.run(["systemctl","start",m.BBR_UNIT])
+            assert m.bbr_values()==m.bbr_saved()[1]
+            print("PASS: boot BBR settings were applied by the enabled systemd oneshot")
+        finally:
+            m.remove_bbr_boot()
+            for key,value in ((m.TCP_CC,baseline[0]),(m.QDISC,baseline[1])):
+                m.run(["sysctl","-w",f"{key}={value}"])

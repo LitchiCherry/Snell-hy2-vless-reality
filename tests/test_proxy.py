@@ -17,8 +17,8 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["5","0","4","0"]))
-            export=stack.enter_context(patch.object(m,"export_menu"))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","4"]))
+            export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             m.main()
             export.assert_called_once()
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
@@ -34,9 +34,20 @@ class Regression(unittest.TestCase):
              patch.object(m,"is_active",return_value=True), \
              patch.object(m,"ext",return_value=None), patch("builtins.print") as output:
             m.status()
-        self.assertEqual([call.args[0].strip() for call in output.call_args_list],[
-            "协议状态","Snell                  未安装","Hysteria2              运行中（Rkit）  UDP 443",
-            "VLESS REALITY (Vision) 未安装"])
+        rendered=[call.args[0] for call in output.call_args_list]
+        self.assertTrue(rendered[0].startswith("┌"))
+        self.assertTrue(rendered[-1].startswith("└"))
+        self.assertIn("Snell                  未安装",rendered[3])
+        self.assertIn("Hysteria2              运行中（Rkit）  UDP 443",rendered[4])
+
+    def test_status_box_colors_only_running_state(self):
+        with patch.object(m.sys.stdout,"isatty",return_value=True), patch.dict(
+            m.os.environ,{"TERM":"xterm"},clear=True
+        ), patch("builtins.print") as output:
+            m.print_status_box([("协议状态",None),("HY2 运行中 UDP 443","运行中"),("Snell 已停止","已停止")])
+        colored=[c.args[0] for c in output.call_args_list if "\033" in c.args[0]]
+        self.assertEqual(len(colored),1)
+        self.assertIn("HY2 \033[32m运行中\033[0m UDP 443",colored[0])
 
     def test_confirmation_default_yes(self):
         for answer, expected in (("", True), ("y", True), ("n", False)):
@@ -93,6 +104,58 @@ class Regression(unittest.TestCase):
     def test_port_stopped(self):
         with patch.object(m,"listening",return_value=set()),patch.object(m,"ext",return_value=None),patch.object(m,"ownership",return_value=False),patch.object(m,"configured_port",side_effect=lambda p:12345 if p=="snell" else None):
             with self.assertRaises(m.Failure):m.free_port(12345)
+    def test_bad_menu_and_port_input_retry_without_leaving_the_screen(self):
+        with patch.object(m,"prompt",side_effect=["","oops","8","2"]), patch("builtins.print"):
+            self.assertEqual(m.menu_choice("012"),"2")
+        def free_port(port, exclude=None):
+            if port==443:
+                raise m.PortConflict("端口已占用")
+        with patch.object(m,"prompt",side_effect=["1e3","443","65536","444"]), patch.object(m,"free_port",side_effect=free_port):
+            self.assertEqual(m.choose_port(443),444)
+
+    def test_port_inspection_failure_is_not_reported_as_bad_input(self):
+        with patch.object(m,"prompt",return_value="444") as prompt, patch.object(
+            m,"free_port",side_effect=m.Failure("无法查询监听端口")
+        ):
+            with self.assertRaisesRegex(m.Failure,"无法查询监听端口"):
+                m.choose_port(443)
+        prompt.assert_called_once()
+
+    def test_invalid_snell_psk_retries_and_can_cancel(self):
+        with patch("getpass.getpass",side_effect=["too-short","invalid password","0"]) as getpass:
+            with self.assertRaises(m.Cancelled):
+                m.secret_input("认证密码",m.snell_psk)
+        self.assertEqual(getpass.call_count,3)
+
+    def test_reality_target_retry_keeps_unrelated_install_settings(self):
+        with patch.object(m,"prompt",side_effect=["https://bad.example","first.example","bad","443","second.example","8443"]), patch.object(
+            m,"test_target",side_effect=[m.Failure("目标验证失败"),None]
+        ) as probe:
+            self.assertEqual(m.reality_target(),("second.example",8443))
+        self.assertEqual([c.args for c in probe.call_args_list],[("first.example",443),("second.example",8443)])
+
+    def test_install_cancel_does_not_download_core_or_write_config(self):
+        with ExitStack() as stack:
+            for key in ("owned","old_owned","ext"):
+                stack.enter_context(patch.object(m,key,return_value=False))
+            with tempfile.TemporaryDirectory() as tmp:
+                for key in ("ROOT","BIN","UNIT"):
+                    stack.enter_context(patch.object(m,key,Path(tmp)/key))
+                stack.enter_context(patch.object(m,"version_select",return_value="5"))
+                stack.enter_context(patch.object(m,"collect",return_value={"server":"8.8.8.8","port":444,"version":"5","clients":[]}))
+                stack.enter_context(patch.object(m,"confirm",return_value=False))
+                stage=stack.enter_context(patch.object(m,"stage_binary"))
+                self.assertFalse(m.new_install("snell"))
+                stage.assert_not_called()
+                self.assertFalse(m.cfgdir("snell").exists())
+
+    def test_return_from_hopping_menu_keeps_saved_range(self):
+        with patch.object(m,"owned",return_value=True), patch.object(m,"require_upgrade"), patch.object(
+            m,"read_meta",return_value={"port":443,"hop":[1443,8443]}
+        ), patch.object(m,"prompt",return_value="0"), patch.object(m,"write") as write:
+            self.assertFalse(m.set_hopping())
+        write.assert_not_called()
+
     def test_snell_generated_psk_matches_reference_format(self):
         with patch("getpass.getpass",return_value=""):
             psk=m.secret_input("认证密码",m.snell_psk)
@@ -137,22 +200,6 @@ class Regression(unittest.TestCase):
         self.assertEqual("hysteria2",c["type"]);self.assertEqual("test",c["users"][0]["password"])
         self.assertEqual("obfs",c["obfs"]["password"])
         self.assertEqual("/tmp/cert/cert.pem",c["tls"]["certificate_path"])
-    def test_old_metadata(self):
-        d={"version":"6.0.0","password":"abcdefghijklmnop","mode":"default","port":12345,"server":"127.0.0.1"}
-        c=m.normalize_old("snell",d)
-        self.assertEqual("6",c["version"]);self.assertEqual(d["port"],c["port"]);self.assertEqual(d["password"],c["password"])
-        self.assertEqual("sing-box",c["backend"]);self.assertNotIn("backend",d)
-    def test_legacy_version_without_execution(self):
-        with tempfile.TemporaryDirectory() as t:
-            d=Path(t);c=d/"snell-server.conf";b=d/"snell-server"
-            c.write_text("[snell-server]\nlisten = 0.0.0.0:12345\npsk = abcdefghijklmnop\nipv6 = false\n")
-            b.touch()
-            with patch.dict(m.LEGACY,{"snell":("snell.service",c,b)}),patch.object(m,"run") as run,patch.object(m,"prompt",return_value="6"),patch.object(m,"trusted_path") as check:
-                info=m.legacy_snell_meta()
-                run.assert_not_called()
-                self.assertEqual(check.call_count,2)
-                self.assertEqual("6",info["version"])
-                self.assertEqual("6",m.normalize_old("snell",info)["version"])
     def test_client_exports(self):
         base={"server":"2001:db8::1","port":12345,"password":"test,password123","version":"5","mode":"unshaped"}
         v5=m.mihomo_node("snell",base)
@@ -169,7 +216,6 @@ class Regression(unittest.TestCase):
             self.assertEqual(hy["ports"],"20000-20100")
             self.assertNotIn("up",hy)
             self.assertNotIn("down",hy)
-            self.assertIn("]:12345,20000-20100/",m.share_uri("hy2",hy2))
             line=m.loon_node("hy2",hy2)
             self.assertNotIn("download-bandwidth",line)
             self.assertIn('server-ports="20000:20100"',line);self.assertIn("tls-cert-sha256="+"a"*64,line)
@@ -187,12 +233,12 @@ class Regression(unittest.TestCase):
             m,"server_address",return_value="8.8.8.8"
         ), patch.object(m,"secret_input",return_value="test-password"), patch.object(
             m,"confirm",return_value=False
-        ), patch.object(m,"prompt",side_effect=["38400","38405"]), patch.object(m,"need"), patch.object(
+        ), patch.object(m,"prompt",side_effect=["","38400","38405"]), patch.object(m,"need"), patch.object(
             m,"listening",return_value=set()
         ), patch.object(m,"check_port_range") as free, patch.object(
             m,"run",return_value=SimpleNamespace(returncode=1)
         ), patch.object(m,"certificate_pin",return_value="a"*64):
-            node=m.collect("hy2",None,"2")
+            node=m.collect("hy2","2")
             self.assertEqual(node["hop"],[38400,38405])
             self.assertIn("udp dport 38400-38405 redirect to :443",m.hopping_rules(node))
             self.assertEqual(m.mihomo_node("hy2",node)["ports"],"38400-38405")
@@ -204,12 +250,12 @@ class Regression(unittest.TestCase):
             m,"server_address",return_value="8.8.8.8"
         ) as server, patch.object(m,"secret_input",return_value="test-password") as password, patch.object(
             m,"confirm",return_value=False
-        ), patch.object(m,"prompt",side_effect=["wrong","8443","1443","400","450","1443","8443"]), patch.object(
+        ), patch.object(m,"prompt",side_effect=["","wrong","8443","1443","400","450","1443","8443"]), patch.object(
             m,"need"
         ), patch.object(m,"listening",return_value=set()), patch.object(m,"check_port_range"), patch.object(
             m,"run",return_value=SimpleNamespace(returncode=1)
         ):
-            node=m.collect("hy2",None,"2")
+            node=m.collect("hy2","2")
         self.assertEqual(node["hop"],[1443,8443])
         self.assertIn("udp dport 1443-8443 redirect to :443",m.hopping_rules(node))
         port.assert_called_once()
@@ -230,41 +276,72 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"ROOT",Path(tmp)))
             m.write(m.meta("hy2"),m.jd({"port":12345}))
             for name,value in {"owned":True,"require_upgrade":None,"need":None,
-                               "listening":set(),"check_port_range":None,"confirm":True,
+                               "listening":set(),"check_port_range":None,
                                "save_snapshot":None,"is_active":True,"start_check":None,
                                "run":SimpleNamespace(returncode=1)}.items():
                 stack.enter_context(patch.object(m,name,return_value=value))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["20000","20100"]))
-            export=stack.enter_context(patch.object(m,"export_menu",side_effect=lambda p:self.assertEqual(m.read_meta(p)["hop"],[20000,20100])))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["1","20000","20100"]))
+            confirm=stack.enter_context(patch.object(m,"confirm",return_value=True))
             m.set_hopping()
-            export.assert_called_once_with("hy2")
+            self.assertEqual(m.read_meta("hy2")["hop"],[20000,20100])
+            confirm.assert_not_called()
 
-    def test_export_menu_select(self):
+    def test_view_configuration_outputs_both_formats_without_confirmation(self):
         rec={"version":"5","port":12345,"password":"abcdefghijklmnop","server":"127.0.0.1"}
-        with patch.object(m,"prompt",side_effect=["1","2","y","0","0"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
-            m.export_menu();out.assert_called_once_with([("snell",rec)],"loon")
-        with patch.object(m,"prompt",side_effect=["1","y","0"]),patch.object(m,"node_metadata",return_value=rec),patch.object(m,"export_nodes") as out:
-            m.export_menu("snell");out.assert_called_once_with([("snell",rec)],"mihomo")
+        with patch.object(m,"prompt",return_value="1") as prompt, patch.object(
+            m,"owned",return_value=True
+        ), patch.object(m,"read_meta",return_value=rec), patch.object(m,"confirm") as confirm, patch(
+            "builtins.print"
+        ) as output:
+            self.assertTrue(m.export_menu())
+        prompt.assert_called_once()
+        confirm.assert_not_called()
+        self.assertIn("=== Mihomo ===",str(output.call_args_list))
+        self.assertIn("=== Loon ===",str(output.call_args_list))
+
     def test_hy2_menu_exposes_hopping_option(self):
         with patch.object(m,"prompt",side_effect=["9","0"]), patch.object(m,"set_hopping") as hopping, patch("builtins.print") as output:
             m.menu_protocol("hy2")
         output.assert_any_call("9 设置 UDP 跳跃端口")
         hopping.assert_called_once_with()
 
-    def test_export_back_redraws_parent(self):
-        with patch.object(m,"prompt",side_effect=["2","0","0"]), patch.object(m,"menu_screen") as screen:
-            m.export_menu()
-        self.assertEqual([c.args[0] for c in screen.call_args_list],[
-            "选择导出节点","选择导出格式","选择导出节点"])
+    def test_view_none_returns_to_parent(self):
+        with patch.object(m,"prompt",return_value="2"), patch.object(m,"owned",return_value=False), patch(
+            "builtins.print"
+        ) as output:
+            self.assertFalse(m.export_menu())
+        output.assert_any_call("没有已部署的 Rkit 节点配置。")
+
+    def test_view_from_protocol_signals_main_to_exit(self):
+        with patch.object(m,"prompt",return_value="2") as prompt, patch.object(m,"export_menu",return_value=True) as view:
+            self.assertTrue(m.menu_protocol("hy2"))
+        prompt.assert_called_once()
+        view.assert_called_once_with("hy2")
+
+    def test_autostart_only_accepts_persistent_enable(self):
+        with patch.object(m,"run",side_effect=[SimpleNamespace(stdout=""),SimpleNamespace(stdout="enabled-runtime")]):
+            with self.assertRaisesRegex(m.Failure,"未能确认"):
+                m.set_boot_start("shv-hy2.service",True)
+
+    def test_delete_does_not_stop_if_autostart_cannot_be_disabled(self):
+        with ExitStack() as stack:
+            for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
+                               "save_snapshot":Path("/backup")}.items():
+                stack.enter_context(patch.object(m,name,return_value=value))
+            stack.enter_context(patch.object(m,"set_boot_start",side_effect=m.Failure("仍为 enabled")))
+            run=stack.enter_context(patch.object(m,"run"))
+            with self.assertRaisesRegex(m.Failure,"取消开机启动未完成"):
+                m.uninstall("hy2")
+            run.assert_not_called()
 
     def test_uninstall_refuses_to_remove_running_node(self):
         with ExitStack() as stack:
             for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
                                "save_snapshot":Path("/backup"),"is_active":True,
-                               "run":SimpleNamespace(returncode=0),"start_check":None}.items():
+                               "run":SimpleNamespace(returncode=0),"set_boot_start":None,"start_check":None}.items():
                 stack.enter_context(patch.object(m,name,return_value=value))
             remove=stack.enter_context(patch.object(m.shutil,"rmtree"))
-            with self.assertRaisesRegex(m.Failure,"卸载未完成"):
+            with self.assertRaisesRegex(m.Failure,"删除未完成"):
                 m.uninstall("hy2")
             remove.assert_not_called()
 
@@ -272,16 +349,52 @@ class Regression(unittest.TestCase):
         with ExitStack() as stack:
             for name,value in {"owned":True,"require_upgrade":None,"confirm":True,
                                "save_snapshot":Path("/backup"),"is_active":False,
-                               "run":SimpleNamespace(returncode=1)}.items():
+                               "run":SimpleNamespace(returncode=1),"set_boot_start":None}.items():
                 stack.enter_context(patch.object(m,name,return_value=value))
             hook=stack.enter_context(patch.object(m,"network_hook",side_effect=m.Failure("规则已变更")))
             restart=stack.enter_context(patch.object(m,"start_check"))
             remove=stack.enter_context(patch.object(m.shutil,"rmtree"))
-            with self.assertRaisesRegex(m.Failure,"服务已停止，卸载未完成"):
+            with self.assertRaisesRegex(m.Failure,"服务已停止，删除未完成"):
                 m.uninstall("hy2")
             hook.assert_called_once_with("hy2",False)
             restart.assert_not_called()
             remove.assert_not_called()
+
+    def test_remove_rkit_requires_explicit_second_confirmation(self):
+        with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
+            shortcut=Path(t)/"Rkit"
+            shortcut.write_text("#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n")
+            stack.enter_context(patch.object(m,"SHORTCUT",shortcut))
+            stack.enter_context(patch.object(m,"trusted_path"))
+            stack.enter_context(patch.object(m,"owned",return_value=True))
+            stack.enter_context(patch.object(m,"require_upgrade"))
+            stack.enter_context(patch.object(m,"confirm",return_value=True))
+            deletion=stack.enter_context(patch.object(m,"delete_node"))
+            stack.enter_context(patch.object(m,"remove_bbr_boot"))
+            with patch.object(m,"prompt",side_effect=["","n"]):
+                self.assertFalse(m.uninstall_rkit())
+            deletion.assert_not_called()
+            self.assertTrue(shortcut.exists())
+            with patch.object(m,"prompt",return_value="y"):
+                self.assertTrue(m.uninstall_rkit())
+            self.assertEqual([c.args for c in deletion.call_args_list],[(p,) for p in m.PROTO])
+            self.assertFalse(shortcut.exists())
+
+    def test_remove_rkit_keeps_shortcut_after_partial_failure(self):
+        with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
+            shortcut=Path(t)/"Rkit"
+            shortcut.touch()
+            for key,value in dict(SHORTCUT=shortcut,owned=True,require_upgrade=None,confirm=True,menu_choice="y").items():
+                if key=="SHORTCUT":
+                    stack.enter_context(patch.object(m,key,value))
+                else:
+                    stack.enter_context(patch.object(m,key,return_value=value))
+            stack.enter_context(patch.object(m,"check_rkit_shortcut",return_value=True))
+            deletion=stack.enter_context(patch.object(m,"delete_node",side_effect=[None,m.Failure("不能停服")]))
+            with self.assertRaisesRegex(m.Failure,"Rkit 命令已保留"):
+                m.uninstall_rkit()
+            self.assertEqual([c.args for c in deletion.call_args_list],[("snell",),("hy2",)])
+            self.assertTrue(shortcut.exists())
 
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
@@ -289,20 +402,30 @@ class Regression(unittest.TestCase):
             dest=Path(t)
             for key in ("ROOT","BIN","UNIT","BACKUP","CACHE","SHORTCUT"):
                 stack.enter_context(patch.object(m,key,dest/key))
-            for key, val in {"trusted_path":None,"ext":None,"listening":set(),"confirm":True,"is_active":True,"show":None,"verify_config":None,"install_shortcut":None,"start_check":None,"apply_hop":None,"need":None}.items():
+            for key, val in {"trusted_path":None,"ext":None,"listening":set(),"confirm":True,"is_active":True,"verify_config":None,"install_shortcut":None,"start_check":None,"apply_hop":None,"need":None}.items():
                 stack.enter_context(patch.object(m,key,return_value=val))
-            run=stack.enter_context(patch.object(m,"run",return_value=SimpleNamespace(returncode=0,stdout="")))
+            export=stack.enter_context(patch.object(m,"export_nodes"))
+            boot_state={}
+            def system_command(args, **kwargs):
+                if args[:2]==["systemctl","enable"]:
+                    boot_state[args[-1]]="enabled"
+                elif args[:2]==["systemctl","disable"]:
+                    boot_state[args[-1]]="disabled"
+                return SimpleNamespace(returncode=0,stdout=boot_state.get(args[-1],"") if args[1:3]==["show","-p"] else "")
+            run=stack.enter_context(patch.object(m,"run",side_effect=system_command))
             def fake_stage(p,v,d):m.write(d,b"same-core",0o755)
             stack.enter_context(patch.object(m,"stage_binary",side_effect=fake_stage))
-            def collect(p,b,v):
+            def collect(p,v):
                 return dict(clients=[],version=v,core_version=m.CORE_VERSION,backend="sing-box",server="127.0.0.1",port=20001+list(m.PROTO).index(p),password="abcdefghijklmnop",mode="default",sni="localhost",uuid="123e4567-e89b-12d3-a456-426614174000",target="localhost",target_port=443,private="test",public="test",shortid="12")
             stack.enter_context(patch.object(m,"collect",side_effect=collect))
+            stack.enter_context(patch.object(m,"reality_key",return_value=("test-private","test-public")))
             stack.enter_context(patch.object(m,"version_select",side_effect=lambda p:{"snell":"6","hy2":"2","reality":"vision"}[p]))
             stack.enter_context(patch.object(m,"make_cert",side_effect=lambda d,s:(m.write(d/"cert.pem","cert"),m.write(d/"key.pem","key"))))
             def state(p):return {str(f):f.read_bytes() for f in [*m.cfgdir(p).rglob("*"),*m.bindir(p).rglob("*"),m.unitpath(p)] if f.is_file()}
             for p in m.PROTO:
                 before={q:state(q) for q in m.PROTO if q!=p};m.new_install(p)
                 self.assertEqual(before,{q:state(q) for q in before})
+                export.assert_called_with([(p,m.read_meta(p))])
             for p in m.PROTO:
                 other={q:state(q) for q in m.PROTO if q!=p}
                 run.reset_mock()
@@ -311,6 +434,10 @@ class Regression(unittest.TestCase):
                 m.update(p);self.assertEqual(other,{q:state(q) for q in other})
                 with patch.object(m,"is_active",side_effect=[False,False]):
                     m.uninstall(p)
+                commands=[c.args[0] for c in run.call_args_list]
+                self.assertLess(commands.index(["systemctl","disable",m.service(p)]),
+                                len(commands)-1-commands[::-1].index(["systemctl","stop",m.service(p)]))
+                self.assertEqual(boot_state[m.service(p)],"disabled")
                 self.assertFalse(m.cfgdir(p).exists());self.assertFalse(m.bindir(p).exists())
                 self.assertEqual(other,{q:state(q) for q in other})
                 for c in run.call_args_list:
@@ -351,13 +478,15 @@ class Regression(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t,ExitStack() as stack:
             stack.enter_context(patch.object(m,"ROOT",Path(t)))
             m.write(m.meta("snell"),m.jd(old))
-            for key in ("owned","is_active","confirm","require_upgrade","free_port","run","verify_config","config_text"):
+            for key in ("owned","is_active","require_upgrade","free_port","run","verify_config","config_text"):
                 stack.enter_context(patch.object(m,key,return_value="ok"))
             stack.enter_context(patch.object(m,"prompt",side_effect=["1","30000"]))
             stack.enter_context(patch.object(m,"save_snapshot",return_value="verified"))
             stack.enter_context(patch.object(m,"start_check",side_effect=m.Failure("network hook failed")))
             restore=stack.enter_context(patch.object(m,"restore_snapshot"))
+            confirm=stack.enter_context(patch.object(m,"confirm"))
             with self.assertRaises(m.Failure):m.modify("snell")
+            confirm.assert_not_called()
             restore.assert_called_once_with("snell","verified","ok")
 
     def test_private_route(self):
@@ -367,11 +496,6 @@ class Regression(unittest.TestCase):
         self.assertEqual(rules[1]["action"],"resolve")
         self.assertIn("169.254.0.0/16",rules[-1]["ip_cidr"])
         self.assertTrue(rules[-2]["ip_is_private"])
-
-    def test_export_declined(self):
-        with patch.object(m,"prompt",side_effect=["1","n","0"]),patch.object(m,"node_metadata",return_value={"password":"secret"}),patch.object(m,"export_nodes") as out:
-            m.export_menu("snell")
-            out.assert_not_called()
 
 class ServerAddressTests(unittest.TestCase):
     def setUp(self):
@@ -410,9 +534,9 @@ class ServerAddressTests(unittest.TestCase):
 
     def test_hy2_v6(self):
         self.route.side_effect=[None,"2606:4700:4700::1111"]
-        self.prompt.side_effect=[""]
-        with patch.object(m,"choose_port",return_value=12345),patch.object(m,"client_networks",side_effect=AssertionError("unexpected source prompt")),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",side_effect=[True,False]):
-            info=m.collect("hy2",None,"2")
+        self.prompt.side_effect=["",""]
+        with patch.object(m,"choose_port",return_value=12345),patch.object(m,"secret_input",return_value="test-credential"),patch.object(m,"confirm",side_effect=[True,False]):
+            info=m.collect("hy2","2")
         self.assertEqual(info["clients"],[])
         self.assertEqual(info["listen"],"::")
         self.assertEqual(info["sni"],"www.bing.com")
@@ -439,10 +563,10 @@ class ServerAddressTests(unittest.TestCase):
         self.assertEqual(m.server_address(),"node.example.org")
         self.run.assert_not_called()
 
-    def test_sources_must_be_explicit(self):
-        self.prompt.side_effect=["","all"]
+    def test_blank_sources_allow_all(self):
+        self.prompt.side_effect=[""]
         self.assertEqual(m.client_networks(),[])
-        self.assertEqual(self.prompt.call_count,2)
+        self.prompt.assert_called_once()
 
 
 class BBRTests(unittest.TestCase):
@@ -451,6 +575,8 @@ class BBRTests(unittest.TestCase):
         self.addCleanup(stack.close)
         directory = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         stack.enter_context(patch.object(m, "BBR_FILE", directory/"test.conf"))
+        stack.enter_context(patch.object(m, "UNIT", directory/"units"))
+        self.ensure_boot = stack.enter_context(patch.object(m, "ensure_bbr_boot"))
         self.queue = "fq_codel"
         self.current = "reno"
         self.available = "reno cubic bbr"
@@ -459,6 +585,8 @@ class BBRTests(unittest.TestCase):
         self.cli = stack.enter_context(patch.object(m, "run", side_effect=self.command))
 
     def command(self, args, check=True):
+        if args[:2] == ["systemctl", "show"]:
+            return SimpleNamespace(stdout="enabled")
         if args == ["modprobe", "sch_fq"]:
             return
         if args == ["sysctl", "-n", m.QDISC]:
@@ -490,8 +618,8 @@ class BBRTests(unittest.TestCase):
         m.set_bbr(True)
         m.set_bbr(False)
         self.assertEqual(self.current, "reno")
-        self.assertFalse(m.BBR_FILE.exists())
-
+        self.assertEqual(m.bbr_saved(),(("reno","fq_codel"),("reno","fq_codel")))
+        self.ensure_boot.assert_called()
         self.assertEqual(self.queue, "fq_codel")
 
     def test_queue_only_upgrade(self):
@@ -525,7 +653,7 @@ class BBRTests(unittest.TestCase):
         self.assertEqual(self.current, "cubic")
         m.set_bbr(True)
         self.assertEqual(self.current, "bbr")
-        self.assertIsNone(m.bbr_saved())
+        self.assertEqual(m.bbr_saved(),(("bbr","fq"),("bbr","fq")))
 
     def test_cancel_before_module_load(self):
         self.available = "reno"
@@ -550,6 +678,25 @@ class BBRTests(unittest.TestCase):
         self.assertEqual(self.current, "reno")
         self.assertIsNone(m.bbr_saved())
         self.assertEqual(self.queue, "fq_codel")
+
+    def test_persist_bbr_when_already_active(self):
+        self.current,self.queue="bbr","fq"
+        m.set_bbr(True)
+        self.assertEqual(m.bbr_saved(),(("bbr","fq"),("bbr","fq")))
+        self.ensure_boot.assert_called_once()
+
+    def test_boot_unit_applies_saved_values_after_system_sysctl(self):
+        text=m.bbr_service_text()
+        self.assertIn("After=systemd-modules-load.service systemd-sysctl.service",text)
+        self.assertIn("ExecStart=/usr/bin/env sysctl -p "+str(m.BBR_FILE),text)
+        self.assertIn("WantedBy=multi-user.target",text)
+
+    def test_boot_enable_failure_rolls_back_active_values_and_config(self):
+        self.ensure_boot.side_effect=m.Failure("systemd 启用失败")
+        with self.assertRaises(m.Failure):
+            m.set_bbr(True)
+        self.assertEqual((self.current,self.queue),("reno","fq_codel"))
+        self.assertIsNone(m.bbr_saved())
 
     def test_external_change(self):
         m.set_bbr(True)

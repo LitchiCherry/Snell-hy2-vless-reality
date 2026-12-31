@@ -185,6 +185,15 @@ class Firewall(unittest.TestCase):
             m.delete_ufw_port()
         self.assertEqual(ufw.call_args_list[2].args,("--force","delete","2"))
 
+    def test_ufw_bad_rule_number_can_retry_or_return(self):
+        listing="Status: active\n[ 1] 22/tcp DENY IN Anywhere\n[ 2] 38405/udp ALLOW IN Anywhere"
+        with patch.object(m,"prompt",side_effect=["99","1","0"]), patch.object(
+            m,"ufw_command",return_value=listing
+        ) as ufw, patch.object(m,"confirm") as confirm:
+            m.delete_ufw_port()
+        ufw.assert_called_once_with("status","numbered")
+        confirm.assert_not_called()
+
     def test_ufw_refuses_changed_numbered_list(self):
         listing="Status: active\n[ 1] 22/tcp ALLOW IN Anywhere"
         with patch.object(m,"prompt",return_value="1"), patch.object(m,"confirm",return_value=True), patch.object(
