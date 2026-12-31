@@ -30,7 +30,7 @@ if __name__ == "__main__":
                 info.update(hop=[39174,39175],hop_owned=True)
             return info
         unit=m.service(p)
-        with patch.object(m,"export_nodes"),patch.object(m,"collect",side_effect=collect),patch.object(m,"confirm",return_value=True),patch.object(m,"prompt",return_value="6"):
+        with patch.object(m,"export_nodes"),patch.object(m,"collect",side_effect=collect),patch.object(m,"confirm",return_value=True),patch.object(m,"prompt",side_effect=["2"] if p=="snell" else []):
             try:
                 m.new_install(p)
                 assert m.run(["systemctl","is-enabled",unit]).stdout.strip()=="enabled"
