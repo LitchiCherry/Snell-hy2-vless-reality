@@ -2,7 +2,7 @@
 
 Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
 
-**管理脚本 v2.2.13** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.14** · [定制核心 sing-box 1.14.12-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 参考项目与来源
 
@@ -34,7 +34,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.13 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.13)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
+[下载 v2.2.14 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.14)。管理包包含脚本、资源清单、文档和测试。首次安装协议时仍需联网获取对应架构的核心。
 
 在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
@@ -43,9 +43,9 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   set -e
   dir=$(mktemp -d)
   cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.13
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.14
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '9af6d9067bb0aef1d392351ce39a78cbae6fceb7b3606d737164683f7850de34  proxy.py' | sha256sum -c -
+  echo 'e9c7d371c616c5abf9a296b13fbc5c88bb82a1380df1cae8238e096dc8807280  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
@@ -80,7 +80,7 @@ Rkit
 
 ### BBR 加速管理
 
-主菜单选 **5**，再选 **1 查询状态**、**2 开启原版 BBR + FQ**、**3 关闭** 或 **0 返回**。查询只读取当前默认算法、默认队列、内核已注册算法与 Rkit 持久化设置。需要 sysctl（Ubuntu 的 procps 包），加载模块时还需要 modprobe（kmod）。
+主菜单选 **5** 后即显示当前状态和开机设置。可选 **1 刷新状态**、**2 开启原版 BBR + FQ**、**3 关闭** 或 **0 返回**。查询只读取当前默认算法、默认队列、内核已注册算法与 Rkit 持久化设置。需要 sysctl（Ubuntu 的 procps 包），加载模块时还需要 modprobe（kmod）。
 
 BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件。已有连接和监听器可能保留原算法。HY2 的 UDP 入站不直接使用 TCP BBR。脚本调整系统默认队列，不强制替换现有网卡队列，不重启服务或更换内核。
 

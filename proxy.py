@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.13"
+VERSION = "2.2.14"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -1625,9 +1625,8 @@ def status():
             node = read_meta(protocol)
             state = "运行中" if is_active(service(protocol)) else "已停止"
             transport = "UDP" if protocol == "hy2" else "TCP"
-            rows.append((f"{label} {state}（Rkit）  {transport} {node['port']}",state))
-            if protocol == "snell":
-                detail = f"协议版本 V{node['version']}"
+            version = f" · V{node['version']}" if protocol == "snell" else ""
+            rows.append((f"{label} {state}（Rkit）  {transport} {node['port']}{version}",state))
         elif old_owned(protocol):
             node = read_meta(protocol)
             state = "运行中" if is_active(service(protocol)) else "已停止"
@@ -1939,18 +1938,22 @@ def set_bbr(enable):
 def bbr_menu():
     while True:
         menu_screen("BBR 加速管理")
-        print("1 查询状态\n2 开启原版 BBR + FQ（推荐）\n3 关闭 BBR\n0 返回上一级")
-        k = menu_choice("0123")
-        if k == "0":
-            return
         try:
             need("sysctl")
-            if k == "1":
-                bbr_status()
-            elif k in ("2", "3"):
-                set_bbr(k == "2")
-        except (Failure, OSError, UnicodeError) as e:
-            print("BBR 操作未完成，请检查内核支持和系统权限。", e)
+            bbr_status()
+        except (Failure, OSError, UnicodeError) as exc:
+            print(f"无法读取 BBR 状态：{exc}")
+        print("\n1 刷新状态\n2 开启原版 BBR + FQ（推荐）\n3 关闭 BBR\n0 返回上一级")
+        choice = menu_choice("0123")
+        if choice == "0":
+            return
+        if choice == "1":
+            continue
+        try:
+            need("sysctl")
+            set_bbr(choice == "2")
+        except (Failure, OSError, UnicodeError) as exc:
+            print(f"BBR 操作未完成：{exc}")
         menu_result()
 
 

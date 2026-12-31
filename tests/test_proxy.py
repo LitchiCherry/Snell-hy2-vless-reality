@@ -40,6 +40,17 @@ class Regression(unittest.TestCase):
         self.assertIn("Snell                  未安装",rendered[3])
         self.assertIn("Hysteria2              运行中（Rkit）  UDP 443",rendered[4])
 
+    def test_snell_status_shows_version_on_same_line(self):
+        with patch.object(m,"owned",side_effect=lambda p:p=="snell"), patch.object(
+            m,"old_owned",return_value=False
+        ), patch.object(m,"read_meta",return_value={"port":444,"version":"5"}), patch.object(
+            m,"is_active",return_value=True
+        ), patch.object(m,"ext",return_value=None), patch.object(m,"print_status_box") as box:
+            m.status()
+        rows=box.call_args.args[0]
+        self.assertIn(("Snell                  运行中（Rkit）  TCP 444 · V5","运行中"),rows)
+        self.assertEqual(len(rows),4)
+
     def test_status_box_colors_only_running_state(self):
         with patch.object(m.sys.stdout,"isatty",return_value=True), patch.dict(
             m.os.environ,{"TERM":"xterm"},clear=True
@@ -605,6 +616,14 @@ class BBRTests(unittest.TestCase):
         if args == ["modprobe", "tcp_bbr"]:
             return
         self.fail(args)
+
+    def test_menu_displays_bbr_state_before_first_choice(self):
+        with patch.object(m,"bbr_status") as status, patch.object(m,"menu_choice") as choice:
+            def exit_menu(*args):
+                status.assert_called_once_with()
+                return "0"
+            choice.side_effect=exit_menu
+            m.bbr_menu()
 
     def test_read_only(self):
         with patch.object(m, "prompt", side_effect=["1", "0"]):
