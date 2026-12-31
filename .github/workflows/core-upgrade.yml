@@ -1,0 +1,117 @@
+name: Verify sing-box 1.14.13 and restore pinned predecessor
+on:
+  push:
+    branches: [rkit-core-11413]
+    paths: [.github/workflows/core-upgrade.yml, ci/compile-core.sh]
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          run-id: 52922434922
+          github-token: ${{ github.token }}
+          name: verified-release
+          path: predecessor
+      - name: Restore only the verified core required by v2.2.16
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd predecessor
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/assets.lock.json?ref=0d8ddd493c2aadd4b11cccf38e2a641af2482256" > known-lock.json
+          cmp assets.lock.json known-lock.json
+          jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' known-lock.json | sha256sum -c -
+          archive=sing-box-1.14.12-rkit.1
+          if ! gh release view "$archive" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$archive" -R "$GITHUB_REPOSITORY" --target 0d8ddd493c2aadd4b11cccf38e2a641af2482256 --latest=false \
+              --title "Rkit sing-box 1.14.12-rkit.1" \
+              --notes "Pinned resources retained for existing Rkit installations. The restored archives match the original published checksums." \
+              sing-box-*.tar.gz *.modules assets.lock.json THIRD_PARTY_NOTICES
+          fi
+          gh release download "$archive" -R "$GITHUB_REPOSITORY" -p '*.tar.gz' -D published
+          (cd published && jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../known-lock.json | sha256sum -c -)
+
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: go1.26.12
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+    steps:
+      - name: Verify upstream source, preserve patched dependencies and vendor source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 022
+          rev=e154af25aba0511eb2d8efd89178c5e2ed619007
+          curl -fsSL --retry 3 "https://codeload.github.com/SagerNet/sing-box/tar.gz/$rev" -o upstream.tar.gz
+          echo 'ebd8df6ef34b758df5ae52cf916943ecd73b74d2866f2e24909a1978e4b9ebb0  upstream.tar.gz' | sha256sum -c -
+          mkdir source
+          tar xzf upstream.tar.gz -C source --strip-components=1
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/ci/compile-core.sh?ref=$GITHUB_SHA" > source/RKIT-BUILD.sh
+          cd source
+          go mod edit -require=github.com/andybalholm/brotli@v1.3.0 \
+            -require=github.com/go-chi/chi/v5@v5.5.0 -require=github.com/go-jose/go-jose/v4@v4.1.9 \
+            -require=github.com/insomniacslk/dhcp@v0.0.0-20261014062924-c6bb46ad3f3a \
+            -require=github.com/klauspost/compress@v1.21.0 -require=github.com/pion/dtls/v3@v3.1.16 \
+            -require=github.com/pkg/sftp@v1.13.13 -require=golang.org/x/crypto@v0.62.0 \
+            -require=golang.org/x/mod@v0.44.0 -require=golang.org/x/net@v0.65.0 \
+            -require=google.golang.org/grpc@v1.86.0
+          go mod tidy
+          go mod vendor
+          go mod verify
+          cd ..
+          LC_ALL=C tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' -cf - source | gzip -n > sing-box-1.14.13-rkit.1-offline-source.tar.gz
+          mv upstream.tar.gz sing-box-1.14.13-rkit.1-source.tar.gz
+          sha256sum *.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-core-source
+          path: '*.tar.gz'
+          if-no-files-found: error
+
+  compile:
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64, '386', armv7]
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: verified-core-source
+      - name: Compile with no Go module downloads
+        env:
+          ARCH: ${{ matrix.arch }}
+          GOTOOLCHAIN: go1.26.12
+        run: |
+          set -euo pipefail
+          umask 022
+          go_bin="$(go env GOROOT)/bin"
+          export PATH="$go_bin:$PATH"
+          export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOMODCACHE="$RUNNER_TEMP/empty-module-cache"
+          export LC_ALL=C TZ=UTC
+          tar xzf sing-box-1.14.13-rkit.1-offline-source.tar.gz
+          name=sing-box-1.14.13-rkit.1-linux-$ARCH
+          mkdir "$name" dist
+          bash source/RKIT-BUILD.sh "$ARCH" "$PWD/$name/sing-box"
+          cp source/LICENSE "$name/"
+          go version -m "$name/sing-box" | tee "dist/$ARCH.modules"
+          if [[ "$ARCH" == amd64 ]]; then "$name/sing-box" version; fi
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' -cf - "$name" | gzip -n > "dist/$name.tar.gz"
+          sha256sum dist/*.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-core-${{ matrix.arch }}
+          path: dist/
+          if-no-files-found: error
