@@ -4,11 +4,48 @@ import os
 from pathlib import Path
 import secrets
 import sys
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("manager", Path(__file__).resolve().parents[1]/"proxy.py")
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+def check_core_upgrade(protocol, unit):
+    old = m.PREVIOUS_CORE["core_version"]
+    with TemporaryDirectory() as directory:
+        candidate = Path(directory) / "previous"
+        m.stage_binary(protocol, old, candidate)
+        m.run(["systemctl", "stop", unit])
+        state = m.read_meta(protocol)
+        state["core_version"] = old
+        m.write(m.meta(protocol), m.jd(state))
+        m.copy(candidate, m.binary(protocol), 0o755)
+        previous_digest = m.sha(candidate)
+        m.start_check(protocol)
+
+    start = m.start_check
+
+    def fail_new_start(proto):
+        if m.read_meta(proto)["core_version"] == m.CORE_VERSION:
+            raise m.Failure("injected new core startup failure")
+        return start(proto)
+
+    with patch.object(m, "prompt", return_value="2"):
+        with patch.object(m, "start_check", side_effect=fail_new_start):
+            try:
+                m.update(protocol)
+            except m.Failure as error:
+                assert str(error) == "injected new core startup failure"
+            else:
+                raise AssertionError("failed upgrade did not raise")
+        assert m.read_meta(protocol)["core_version"] == old
+        assert m.sha(m.binary(protocol)) == previous_digest
+        assert m.is_active(unit)
+        m.update(protocol)
+        assert m.read_meta(protocol)["core_version"] == m.CORE_VERSION
+        assert m.is_active(unit)
+    print("PASS: failed upgrade restored old core and service, then successful upgrade")
 
 if __name__ == "__main__":
     if os.environ.get("RKIT_DISPOSABLE_RUNNER")!="ubuntu-24.04" or os.geteuid():
@@ -37,6 +74,8 @@ if __name__ == "__main__":
                 pid=int(m.run(["systemctl","show",unit,"-p","MainPID","--value"]).stdout)
                 uid=Path(f"/proc/{pid}").stat().st_uid
                 assert uid!=0
+                if p=="snell":
+                    check_core_upgrade(p, unit)
                 snapshot=m.save_snapshot(p)
                 m.run(["systemctl","stop",unit])
                 assert not (m.ROOT/(".table-rkit_src_"+p)).exists()

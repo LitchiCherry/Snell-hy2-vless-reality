@@ -531,7 +531,7 @@ class Regression(unittest.TestCase):
             confirm=stack.enter_context(patch.object(m,"confirm"))
             with self.assertRaises(m.Failure):m.modify("snell")
             confirm.assert_not_called()
-            restore.assert_called_once_with("snell","verified","ok")
+            restore.assert_called_once_with("snell","verified","ok",core_version=m.CORE_VERSION)
 
     def test_private_route(self):
         c=m.sb_config({},dict(clients=["192.0.2.1/32"]))

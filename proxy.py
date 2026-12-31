@@ -26,9 +26,40 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.16"
+VERSION = "2.2.17"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
-LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
+LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
+ 'core_version': '1.14.13-rkit.1',
+ 'revision': 'e154af25aba0511eb2d8efd89178c5e2ed619007',
+ 'assets': [{'protocol': 'sing-box',
+             'version': '1.14.13-rkit.1',
+             'arch': 'amd64',
+             'name': 'sing-box-1.14.13-rkit.1-linux-amd64.tar.gz',
+             'sha256': 'ed3d9aa3a64b881a5386a029c59aa244cb7da44fdda22cbf6bce5b1813885dda',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-amd64.tar.gz',
+             'mirror': True},
+            {'protocol': 'sing-box',
+             'version': '1.14.13-rkit.1',
+             'arch': 'arm64',
+             'name': 'sing-box-1.14.13-rkit.1-linux-arm64.tar.gz',
+             'sha256': '8777c8aabab7630de375c66ccd5455102664cc2f33543a3fd0b92d2598d22acb',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-arm64.tar.gz',
+             'mirror': True},
+            {'protocol': 'sing-box',
+             'version': '1.14.13-rkit.1',
+             'arch': '386',
+             'name': 'sing-box-1.14.13-rkit.1-linux-386.tar.gz',
+             'sha256': '745c4ee33c9c20201c537bc2e4322755fb79429f45c129d85a5e6921887e96ce',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-386.tar.gz',
+             'mirror': True},
+            {'protocol': 'sing-box',
+             'version': '1.14.13-rkit.1',
+             'arch': 'armv7',
+             'name': 'sing-box-1.14.13-rkit.1-linux-armv7.tar.gz',
+             'sha256': '8535602e1ff44a55369067bd8170fb4cbaba25a6690e5d29ee59f71a3be2da74',
+             'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-armv7.tar.gz',
+             'mirror': True}]}
+PREVIOUS_CORE = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
  'revision': '68c269c0f816ab3740a29f8531ba544e56694506',
  'assets': [{'protocol': 'sing-box',
@@ -58,14 +89,7 @@ LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
              'name': 'sing-box-1.14.12-rkit.1-linux-armv7.tar.gz',
              'sha256': '31380c491acf841a4a4621cfd393d201fb81dd71b8e7786b47307fc5945b08c8',
              'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-armv7.tar.gz',
-             'mirror': True}],
- 'sources': [{'name': 'sing-box-1.14.12-rkit.1-source.tar.gz',
-              'sha256': 'ffd8d51e0b2f6f1d071b7313df84d487bc169c9456cdb42b5828060fae2a0ec8',
-              'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-source.tar.gz'},
-             {'kind': 'offline-build',
-              'name': 'sing-box-1.14.12-rkit.1-offline-source.tar.gz',
-              'sha256': 'a1e9d4d92c19c1dbd436342b9f27650d8de0d77f73335e8c2beebf419eecc356',
-              'url': 'https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-offline-source.tar.gz'}]}
+             'mirror': True}]}
 CORE_VERSION = LOCK["core_version"]
 
 ROOT = Path("/etc/shv-proxy")
@@ -348,12 +372,22 @@ def sha(p):
     with p.open("rb") as f:
         for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
     return h.hexdigest()
+def core_lock(version):
+    for release in (LOCK, PREVIOUS_CORE):
+        if release["core_version"] == version:
+            return release
+    raise Failure(f"没有固定的 sing-box {version} 资源。")
+
+
 def asset(p="sing-box",version=CORE_VERSION,arch=None):
     arch=arch or ARCH.get(platform.machine())
-    for a in LOCK["assets"]:
+    for a in core_lock(version)["assets"]:
         if (a["protocol"],a["version"],a["arch"])==("sing-box",version,arch): return a
     raise Failure(f"没有固定的 sing-box {version} / {arch} 资源。")
 def obtain(a):
+    release = core_lock(a["version"])
+    if a not in release["assets"]:
+        raise Failure("资源未列入核心清单。")
     mkdir(CACHE)
     path=CACHE/a["name"]
     for local in ([ASSET_DIR/a["name"]] if ASSET_DIR else []) + [path]:
@@ -361,7 +395,7 @@ def obtain(a):
             if sha(local)!=a["sha256"]:
                 raise Failure(f"{local.name} SHA-256 校验失败；请删除损坏文件或更换正确文件。")
             return local
-    url=f"https://github.com/{REPO}/releases/download/{LOCK['mirror_tag']}/{a['name']}"
+    url=f"https://github.com/{REPO}/releases/download/{release['mirror_tag']}/{a['name']}"
     fd,n=tempfile.mkstemp(prefix=".asset-",dir=CACHE); os.close(fd); tmp=Path(n)
     try:
         print("下载固定资源："+a["name"],flush=True)
@@ -382,7 +416,7 @@ def stage_binary(p,version,dest):
         if len(names)!=1:raise Failure("压缩包缺少唯一的 sing-box 内核。")
         with t.extractfile(names[0]) as f:write(dest,f.read(),0o755)
     out=run([dest,"version"]).stdout
-    if f"sing-box version {version}" not in out or LOCK["revision"] not in out:
+    if f"sing-box version {version}" not in out or core_lock(version)["revision"] not in out:
         raise Failure("核心版本或源码修订不匹配。")
     return a
 
@@ -655,7 +689,7 @@ def verify_config(p,b,c):
         trusted_path(b)
         with tempfile.TemporaryDirectory() as t:
             staged=Path(t)/"verified"
-            stage_binary(p,CORE_VERSION,staged)
+            stage_binary(p,read_meta(p)["core_version"],staged)
             if sha(staged)!=sha(b):raise Failure("已安装核心与已验证核心不符。")
             run([staged,"check","-c",c])
         return
@@ -723,13 +757,13 @@ def snapshot_meta(p,d):
     return m
 
 
-def restore_snapshot(p,d,was_active=True):
+def restore_snapshot(p,d,was_active=True,*,core_version=CORE_VERSION):
     m=snapshot_meta(p,d)
     m.setdefault("clients",[])
-    m["core_version"]=CORE_VERSION
+    m["core_version"]=core_version
     with tempfile.TemporaryDirectory() as t:
         staged=Path(t)/"sing-box"
-        stage_binary(p,CORE_VERSION,staged)
+        stage_binary(p,core_version,staged)
         data=config_text(p,m,d/"config")
         check=Path(t)/"check.json"
         write(check,data)
@@ -1193,7 +1227,7 @@ def new_install(p):
     export_nodes([(p,m)])
 
 def require_upgrade(p):
-    if read_meta(p).get("core_version") != CORE_VERSION or unitpath(p).read_text()!=service_text(p):
+    if read_meta(p).get("core_version") not in (CORE_VERSION,PREVIOUS_CORE["core_version"]) or unitpath(p).read_text()!=service_text(p):
         raise Failure("请先用选项 4 升级当前节点的核心及服务隔离设置。")
 
 
@@ -1236,7 +1270,7 @@ def modify(p):
         verify_config(p,binary(p),conf(p))
         if was:start_check(p)
     except Exception:
-        restore_snapshot(p,b,was);raise
+        restore_snapshot(p,b,was,core_version=old["core_version"]);raise
     if old["port"]!=m["port"]:network_notice(p,m)
     print("配置已保存。需要更新客户端时，请选查看节点配置。")
 def update(p):
@@ -1244,6 +1278,7 @@ def update(p):
     for item in (meta(p),unitpath(p),binary(p)):
         trusted_path(item)
     m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
+    previous_version=m["core_version"]
     m.setdefault("clients",[])
     if p=="hy2" and m.get("hop") and "service-helper.py" not in unitpath(p).read_text():
         raise Failure("旧版 HY2 跳跃表无法自动确认归属，请先核对并用旧版关闭跳跃。")
@@ -1251,6 +1286,11 @@ def update(p):
     if not confirm(f"只将 {PROTO[p]} 切换至 sing-box {CORE_VERSION}（协议 {v}）？"):return
     with tempfile.TemporaryDirectory() as t:
         tb=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tb)
+        if previous_version != CORE_VERSION:
+            previous_binary=Path(t)/"previous"
+            stage_binary(p,previous_version,previous_binary)
+            if sha(previous_binary)!=sha(binary(p)):
+                raise Failure("运行中的旧核心与固定资源不一致，未升级。")
         b=save_snapshot(p,m["clients"]);was=is_active(service(p))
         try:
             if was:run(["systemctl","stop",service(p)])
@@ -1263,7 +1303,7 @@ def update(p):
             if was:start_check(p)
             else:network_hook(p,False)
         except Exception:
-            restore_snapshot(p,b,was);raise
+            restore_snapshot(p,b,was,core_version=previous_version);raise
     print("仅此协议更新完成，原配置已备份。")
 
 def snell_version(m):
@@ -1517,7 +1557,7 @@ def set_hopping():
         write(meta(p),jd(m))
         if was:start_check(p)
     except Exception:
-        restore_snapshot(p,b,was);raise
+        restore_snapshot(p,b,was,core_version=m["core_version"]);raise
     network_notice(p,m)
     if m.get("hop"):
         lo,hi=m["hop"]
@@ -1728,12 +1768,13 @@ def restore_menu(p):
         check_port_range(lo, hi, ignore_hop=True)
     if not confirm("恢复所选备份并仅替换当前协议？"):return False
     if installed:require_upgrade(p)
+    previous_version=read_meta(p)["core_version"] if installed else CORE_VERSION
     undo=save_snapshot(p) if installed else None;was=is_active(service(p)) if installed else True
     try:
         restore_snapshot(p,d,was)
         if not installed:set_boot_start(service(p),True)
     except Exception:
-        if undo:restore_snapshot(p,undo,was)
+        if undo:restore_snapshot(p,undo,was,core_version=previous_version)
         else:
             run(["systemctl","disable","--now",service(p)],check=False)
             unitpath(p).unlink(missing_ok=True);run(["systemctl","daemon-reload"],check=False)

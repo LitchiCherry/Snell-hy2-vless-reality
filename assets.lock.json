@@ -1,56 +1,62 @@
 {
-  "mirror_tag": "sing-box-1.14.12-rkit.1",
-  "core_version": "1.14.12-rkit.1",
-  "revision": "68c269c0f816ab3740a29f8531ba544e56694506",
+  "mirror_tag": "sing-box-1.14.13-rkit.1",
+  "core_version": "1.14.13-rkit.1",
+  "revision": "e154af25aba0511eb2d8efd89178c5e2ed619007",
   "assets": [
     {
       "protocol": "sing-box",
-      "version": "1.14.12-rkit.1",
+      "version": "1.14.13-rkit.1",
       "arch": "amd64",
-      "name": "sing-box-1.14.12-rkit.1-linux-amd64.tar.gz",
-      "sha256": "ba52d0c0e2f4e8743b17bfa189efd4def5dda4948e60e7512a9d1cdc2a0b3ea2",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-amd64.tar.gz",
+      "name": "sing-box-1.14.13-rkit.1-linux-amd64.tar.gz",
+      "sha256": "ed3d9aa3a64b881a5386a029c59aa244cb7da44fdda22cbf6bce5b1813885dda",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-amd64.tar.gz",
       "mirror": true
     },
     {
       "protocol": "sing-box",
-      "version": "1.14.12-rkit.1",
+      "version": "1.14.13-rkit.1",
       "arch": "arm64",
-      "name": "sing-box-1.14.12-rkit.1-linux-arm64.tar.gz",
-      "sha256": "36cd2303427fb37a8f8b9dfb0849c1add55d22e00c3ddb6c650d31d4fa5b9f08",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-arm64.tar.gz",
+      "name": "sing-box-1.14.13-rkit.1-linux-arm64.tar.gz",
+      "sha256": "8777c8aabab7630de375c66ccd5455102664cc2f33543a3fd0b92d2598d22acb",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-arm64.tar.gz",
       "mirror": true
     },
     {
       "protocol": "sing-box",
-      "version": "1.14.12-rkit.1",
+      "version": "1.14.13-rkit.1",
       "arch": "386",
-      "name": "sing-box-1.14.12-rkit.1-linux-386.tar.gz",
-      "sha256": "bfb6a7b0eed02b84604f061ee4582ec7a6ecd3714792c391e2bcd50fc7b2182b",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-386.tar.gz",
+      "name": "sing-box-1.14.13-rkit.1-linux-386.tar.gz",
+      "sha256": "745c4ee33c9c20201c537bc2e4322755fb79429f45c129d85a5e6921887e96ce",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-386.tar.gz",
       "mirror": true
     },
     {
       "protocol": "sing-box",
-      "version": "1.14.12-rkit.1",
+      "version": "1.14.13-rkit.1",
       "arch": "armv7",
-      "name": "sing-box-1.14.12-rkit.1-linux-armv7.tar.gz",
-      "sha256": "31380c491acf841a4a4621cfd393d201fb81dd71b8e7786b47307fc5945b08c8",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-linux-armv7.tar.gz",
+      "name": "sing-box-1.14.13-rkit.1-linux-armv7.tar.gz",
+      "sha256": "8535602e1ff44a55369067bd8170fb4cbaba25a6690e5d29ee59f71a3be2da74",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-linux-armv7.tar.gz",
       "mirror": true
     }
   ],
   "sources": [
     {
-      "name": "sing-box-1.14.12-rkit.1-source.tar.gz",
-      "sha256": "ffd8d51e0b2f6f1d071b7313df84d487bc169c9456cdb42b5828060fae2a0ec8",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-source.tar.gz"
+      "name": "sing-box-1.14.13-rkit.1-source.tar.gz",
+      "sha256": "ebd8df6ef34b758df5ae52cf916943ecd73b74d2866f2e24909a1978e4b9ebb0",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-source.tar.gz"
     },
     {
       "kind": "offline-build",
-      "name": "sing-box-1.14.12-rkit.1-offline-source.tar.gz",
-      "sha256": "a1e9d4d92c19c1dbd436342b9f27650d8de0d77f73335e8c2beebf419eecc356",
-      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.12-rkit.1/sing-box-1.14.12-rkit.1-offline-source.tar.gz"
+      "name": "sing-box-1.14.13-rkit.1-offline-source.tar.gz",
+      "sha256": "26022dfc7a5e6e5be46b2cd3c70f8cabee640ee11a0f34991c7619fd58b2a712",
+      "url": "https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/sing-box-1.14.13-rkit.1/sing-box-1.14.13-rkit.1-offline-source.tar.gz"
     }
-  ]
+  ],
+  "modules_sha256": {
+    "amd64": "ed93d5cec720bdc0dd42eb0de04a5a5b2808655390aa824c3a6565f90016e5c5",
+    "arm64": "ed93d5cec720bdc0dd42eb0de04a5a5b2808655390aa824c3a6565f90016e5c5",
+    "386": "ed93d5cec720bdc0dd42eb0de04a5a5b2808655390aa824c3a6565f90016e5c5",
+    "armv7": "ed93d5cec720bdc0dd42eb0de04a5a5b2808655390aa824c3a6565f90016e5c5"
+  }
 }

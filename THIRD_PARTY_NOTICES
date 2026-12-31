@@ -1,10 +1,10 @@
-Rkit 2.2.0 uses a modified build of sing-box 1.14.12, not an official binary.
+Rkit 2.2.17 uses a modified build of sing-box 1.14.13, not an official binary.
 Upstream: https://github.com/SagerNet/sing-box
 Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
 License: GPL-3.0-or-later. A copy of LICENSE is in each core archive.
-Source base: https://github.com/SagerNet/sing-box/tree/68c269c0f816ab3740a29f8531ba544e56694506
+Source base: https://github.com/SagerNet/sing-box/tree/e154af25aba0511eb2d8efd89178c5e2ed619007
 Corresponding source and builds:
-https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.12-rkit.1
+https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1
 
 Changes by Rkit, 2026-12-29: dependency revisions in go.mod/go.sum, reduced
 compile-time feature set, and explicit Rkit build/version identification.

@@ -17,5 +17,5 @@ if [[ $arch == armv7 ]]; then export GOARCH=arm GOARM=7; fi
 cd "$(dirname "$0")"
 [[ -f vendor/modules.txt ]] || { echo "Missing vendored Go dependencies." >&2; exit 2; }
 go build -mod=vendor -buildvcs=false -trimpath -tags with_quic,with_utls,badlinkname,tfogo_checklinkname0 \
-  -ldflags "-checklinkname=0 -s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=1.14.12-rkit.1+68c269c0f816ab3740a29f8531ba544e56694506" \
+  -ldflags "-checklinkname=0 -s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=1.14.13-rkit.1+e154af25aba0511eb2d8efd89178c5e2ed619007" \
   -o "$out" ./cmd/sing-box
