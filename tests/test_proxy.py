@@ -27,6 +27,27 @@ class Regression(unittest.TestCase):
                 m.install_shortcut()
                 copy.assert_not_called()
 
+    def test_existing_shortcut_gets_lowercase_alias(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m,"SHORTCUT",Path(tmp)/"manager-command"):
+            target=m.SHORTCUT
+            target.write_bytes(Path(m.__file__).read_bytes())
+            target.chmod(0o755)
+            alias=target.with_name("rkit")
+            with patch.object(m,"copy") as copy:
+                m.install_shortcut()
+                m.install_shortcut()
+            self.assertTrue(alias.is_symlink())
+            self.assertEqual(alias.resolve(),target.resolve())
+            copy.assert_not_called()
+
+    def test_install_keeps_unrelated_lowercase_shortcut(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(m,"SHORTCUT",Path(tmp)/"manager-command"):
+            alias=m.SHORTCUT.with_name("rkit")
+            alias.write_text("another program")
+            m.install_shortcut()
+            self.assertEqual(alias.read_text(),"another program")
+            self.assertTrue(m.SHORTCUT.is_file())
+
     def test_status_labels_and_alignment(self):
         with patch.object(m,"owned",side_effect=lambda p:p=="hy2"), \
              patch.object(m,"old_owned",return_value=False), \
@@ -373,7 +394,9 @@ class Regression(unittest.TestCase):
 
     def test_remove_rkit_requires_explicit_second_confirmation(self):
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
-            shortcut=Path(t)/"Rkit"
+            shortcut=Path(t)/"manager-command"
+            alias=shortcut.with_name("rkit")
+            alias.symlink_to(shortcut.name)
             shortcut.write_text("#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n")
             stack.enter_context(patch.object(m,"SHORTCUT",shortcut))
             stack.enter_context(patch.object(m,"trusted_path"))
@@ -390,6 +413,7 @@ class Regression(unittest.TestCase):
                 self.assertTrue(m.uninstall_rkit())
             self.assertEqual([c.args for c in deletion.call_args_list],[(p,) for p in m.PROTO])
             self.assertFalse(shortcut.exists())
+            self.assertFalse(alias.is_symlink())
 
     def test_remove_rkit_keeps_shortcut_after_partial_failure(self):
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:

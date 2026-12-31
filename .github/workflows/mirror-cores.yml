@@ -1,7 +1,7 @@
 name: Rkit security build
 on:
   push:
-    branches: [main, rkit-security-220, rkit-2214-validation]
+    branches: [main, rkit-security-220, rkit-2215-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -164,5 +164,5 @@ jobs:
           fi
           gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
             --title "Rkit $tag · 安全加固版" \
-            --notes "Snell 状态行在端口后直接显示协议版本。进入 BBR 菜单自动显示当前算法、队列和开机应用状态。" \
+            --notes "支持使用 rkit 或 Rkit 打开同一个菜单。更新时补建小写入口，保留已有同名程序，卸载时清理脚本自身的入口。" \
             proxy.py SHA256SUMS "Rkit-$tag.tar.gz"

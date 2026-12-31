@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.14"
+VERSION = "2.2.15"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.12-rkit.1',
  'core_version': '1.14.12-rkit.1',
@@ -770,15 +770,35 @@ def collect(p,version):
         m["target"],m["target_port"]=reality_target()
         m["sni"]=m["target"]
     return m
+def lowercase_shortcut_owned(alias):
+    return alias.is_symlink() and os.readlink(alias) == SHORTCUT.name
+
+
 def install_shortcut():
-    source=Path(__file__).resolve()
-    if SHORTCUT.is_symlink() or SHORTCUT.exists():
-        if SHORTCUT.is_symlink() or not SHORTCUT.is_file() or not SHORTCUT.read_bytes().startswith(b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"):
-            raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
-        if source == SHORTCUT or (source.read_bytes()==SHORTCUT.read_bytes() and SHORTCUT.stat().st_mode & 0o777 == 0o755):
-            return
-    copy(source,SHORTCUT,0o755)
-    print(f"管理脚本已安装到 {SHORTCUT}，以后输入 Rkit 即可打开菜单。")
+    source = Path(__file__).resolve()
+    installed = SHORTCUT.exists()
+    if SHORTCUT.is_symlink() or (installed and not SHORTCUT.is_file()):
+        raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
+    if installed and not SHORTCUT.read_bytes().startswith(b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"):
+        raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
+    updated = False
+    if source != SHORTCUT and (not installed or source.read_bytes() != SHORTCUT.read_bytes()
+                               or SHORTCUT.stat().st_mode & 0o777 != 0o755):
+        copy(source,SHORTCUT,0o755)
+        updated = True
+    alias = SHORTCUT.with_name("rkit")
+    if not lowercase_shortcut_owned(alias):
+        if alias.exists() or alias.is_symlink():
+            # Case-insensitive filesystems already resolve both spellings.
+            if alias.is_symlink() or not alias.samefile(SHORTCUT):
+                print(f"{alias} 被其他程序占用，仍可输入 Rkit。")
+                return
+        else:
+            alias.symlink_to(SHORTCUT.name)
+            updated = True
+    if updated:
+        print("输入 rkit 或 Rkit 打开管理菜单。")
+
 
 def show_hy2_redirects(rules, port=None):
     table = re.search(r"(?m)^table inet shv_hy2 \{\n(.*?)^\}", rules, re.DOTALL)
@@ -1570,6 +1590,9 @@ def uninstall_rkit():
             raise Failure(f"{PROTO[protocol]} 未完全清理，Rkit 命令已保留，可检查后重试。{exc}") from exc
     remove_bbr_boot()
     if check_rkit_shortcut():
+        alias = SHORTCUT.with_name("rkit")
+        if lowercase_shortcut_owned(alias):
+            alias.unlink()
         SHORTCUT.unlink()
     print("Rkit 和托管节点已卸载。若保留了手动下载的脚本副本，可自行删除。")
     return True
