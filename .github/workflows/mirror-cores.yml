@@ -157,7 +157,7 @@ jobs:
           cmp assets.lock.json known-lock.json
           jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' known-lock.json | sha256sum -c -
           core=sing-box-1.14.12-rkit.1
-          gh release create "$core" -R "$GITHUB_REPOSITORY" --target 0d8ddd493c2aadd4b11cccf38e2a641af2482256 --latest=false \
+          gh release create "$core" -R "$GITHUB_REPOSITORY" --verify-tag --latest=false \
             --title "Rkit sing-box 1.14.12-rkit.1" --notes "Pinned artifacts retained for existing installations and rollback." \
             sing-box-*.tar.gz *.modules assets.lock.json THIRD_PARTY_NOTICES
           gh release download "$core" -R "$GITHUB_REPOSITORY" -p '*.tar.gz' -D published
