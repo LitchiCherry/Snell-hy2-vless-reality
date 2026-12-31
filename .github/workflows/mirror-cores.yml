@@ -18,22 +18,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Download pinned core files from this repository
-        id: core
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=sing-box-1.14.12-rkit.1
           gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern '*.tar.gz' --pattern '*.modules' --dir dist
-          if test -s dist/sing-box-1.14.12-rkit.1-offline-source.tar.gz; then
-            echo "offline=yes" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
-        if: steps.core.outputs.offline != 'yes'
-        with:
-          run-id: 52921416118
-          github-token: ${{ github.token }}
-          name: rkit-offline-core
-          path: dist
       - name: Fetch exact manager and tests
         env:
           GH_TOKEN: ${{ github.token }}
@@ -79,7 +68,7 @@ jobs:
           cmp proxy.py "$package/proxy.py"
           tar -xOzf dist/sing-box-1.14.12-rkit.1-offline-source.tar.gz source/RKIT-BUILD.sh | cmp - "$package/ci/compile-core.sh"
           grep -F "$(sha256sum proxy.py)" "$package/README.md"
-          cp "$package"/{proxy.py,assets.lock.json,THIRD_PARTY_NOTICES} dist/
+          cp "$package"/{proxy.py,assets.lock.json} dist/
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -czf "dist/$package.tar.gz" "$package"
           cd dist
           sha256sum proxy.py "$package.tar.gz" > SHA256SUMS
@@ -87,7 +76,11 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: verified-release
-          path: dist/
+          path: |
+            dist/proxy.py
+            dist/assets.lock.json
+            dist/SHA256SUMS
+            dist/Rkit-v*.tar.gz
           if-no-files-found: error
 
   publish:
@@ -103,7 +96,7 @@ jobs:
         with:
           name: verified-release
           path: release
-      - name: Publish verified assets and prune superseded releases
+      - name: Publish verified management release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -112,18 +105,7 @@ jobs:
           cd release
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/assets.lock.json?ref=$GITHUB_SHA" > ../lock
           cmp ../lock assets.lock.json
-          jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -
           repo=$GITHUB_REPOSITORY
-          core="$(jq -r .mirror_tag ../lock)"
-          archive="$(jq -er '.sources[] | select(.kind=="offline-build") | .name' ../lock)"
-          gh release view "$core" --repo "$repo" --json assets > ../core-assets
-          if ! jq -e --arg name "$archive" 'any(.assets[]; .name==$name)' ../core-assets >/dev/null; then
-            gh release upload "$core" --repo "$repo" "$archive"
-          fi
-          gh release upload "$core" --repo "$repo" --clobber assets.lock.json THIRD_PARTY_NOTICES
-          mkdir ../published
-          gh release download "$core" --repo "$repo" --pattern '*.tar.gz' --dir ../published
-          (cd ../published && jq -r '(.assets + .sources)[] | .sha256 + "  " + .name' ../lock | sha256sum -c -)
           gh api -H 'Accept: application/vnd.github.raw+json' "repos/$repo/contents/proxy.py?ref=$GITHUB_SHA" > ../script
           cmp ../script proxy.py
           version="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' proxy.py)"
@@ -140,14 +122,3 @@ jobs:
           gh release download "$tag" --repo "$repo" --pattern proxy.py --pattern SHA256SUMS --pattern "Rkit-$tag.tar.gz" --dir ../published-manager
           cmp SHA256SUMS ../published-manager/SHA256SUMS
           (cd ../published-manager && sha256sum -c SHA256SUMS)
-          if [[ "$tag" == v2.2.16 ]]; then
-            gh api "repos/$repo/releases/latest" --jq .tag_name | grep -Fx "$tag"
-            gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[].tag_name' > ../release-tags
-            # One-time cleanup of the reviewed list. Keep the current release and core, and retain Git tags.
-            for old in v2.1.1 v2.2.{0..15} sing-box-1.14.11 cores-2026-12-28; do
-              if grep -Fxq "$old" ../release-tags; then
-                gh release delete "$old" --repo "$repo" --yes
-                echo "Removed old release: $old"
-              fi
-            done
-          fi
