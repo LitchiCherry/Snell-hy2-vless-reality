@@ -45,7 +45,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
   cd "$dir"
   url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17
   curl -fsSL "$url/proxy.py" -o proxy.py
-  echo 'b82e39d4d6c80e415e1babda4f39dd3a5ceaa0d1835ce5e8c2b7768fe496bfb9  proxy.py' | sha256sum -c -
+  echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c -
   python3 -I proxy.py
 )
 ```
