@@ -1,0 +1,57 @@
+name: Archive verified offline core source
+on:
+  push:
+    branches: [rkit-localize-release]
+    paths: [.github/workflows/vendor-source.yml]
+permissions:
+  contents: read
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      GOTOOLCHAIN: go1.26.12
+      GOPROXY: https://proxy.golang.org
+      GOSUMDB: sum.golang.org
+    steps:
+      - name: Snapshot the current corresponding source and Go dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 022
+          core=sing-box-1.14.12-rkit.1
+          gh release download "$core" -R "$GITHUB_REPOSITORY" -p "$core-source.tar.gz"
+          echo "ffd8d51e0b2f6f1d071b7313df84d487bc169c9456cdb42b5828060fae2a0ec8  $core-source.tar.gz" | sha256sum -c -
+          tar xzf "$core-source.tar.gz"
+          cd source
+          go version
+          go mod tidy
+          go mod vendor
+          go mod verify
+      - name: Compile all four targets with network access disabled for Go
+        run: |
+          set -euo pipefail
+          go_bin="$(go env GOROOT)/bin/go"
+          export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOVCS='*:off' GOMODCACHE="$RUNNER_TEMP/empty-module-cache"
+          export CGO_ENABLED=0 GOOS=linux LC_ALL=C TZ=UTC
+          cd source
+          for arch in amd64 arm64 386 armv7; do
+            export GOARCH=$arch
+            if [[ $arch == armv7 ]]; then export GOARCH=arm GOARM=7; fi
+            "$go_bin" build -mod=vendor -buildvcs=false -trimpath -tags with_quic,with_utls,badlinkname,tfogo_checklinkname0 \
+              -ldflags "-checklinkname=0 -s -w -buildid= -X github.com/sagernet/sing-box/constant.Version=1.14.12-rkit.1+68c269c0f816ab3740a29f8531ba544e56694506" \
+              -o "$RUNNER_TEMP/sing-box-$arch" ./cmd/sing-box
+            "$go_bin" version -m "$RUNNER_TEMP/sing-box-$arch" | awk '$1=="dep"{print $2,$3}' | sort > "$RUNNER_TEMP/modules"
+            echo "d4ea70670fa52ba52de81c3f6a5b89af623ae35bc675a939323b0d0b1e7ee458  $RUNNER_TEMP/modules" | sha256sum -c -
+            echo "Offline build passed: $arch"
+          done
+          "$RUNNER_TEMP/sing-box-amd64" version
+          cd ..
+          tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --mode='u+rwX,go+rX,go-w' -cf - source | gzip -n > sing-box-1.14.12-rkit.1-offline-source.tar.gz
+          sha256sum sing-box-1.14.12-rkit.1-offline-source.tar.gz
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rkit-offline-core
+          path: sing-box-1.14.12-rkit.1-offline-source.tar.gz
+          if-no-files-found: error
