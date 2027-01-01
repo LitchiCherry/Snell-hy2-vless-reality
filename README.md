@@ -9,15 +9,7 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 在 Linux VPS 的 root 终端执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
 ```bash
-(
-  set -e
-  dir=$(mktemp -d)
-  cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17
-  curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c -
-  python3 -I proxy.py
-)
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17/proxy.py -o proxy.py && echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 ## 参考项目与来源
