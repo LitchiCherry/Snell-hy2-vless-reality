@@ -2,14 +2,14 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.24](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.25](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.24/proxy.py -o proxy.py && echo '3ed3f9635c0cd3bcbe2727c694ad4de1cc85effca8b46cce8189775edcffa0d4  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.25/proxy.py -o proxy.py && echo '5594abe97515509e87fefee02aac9ffd54d2bce9fe95d996cdffa2f82e4f0308  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -58,7 +58,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 
 ## IPv6 出口白名单
 
-在主菜单选择 **9 IPv6 出口白名单**。节点默认用 IPv4 连接目标。白名单域名只解析 IPv6，白名单里的 IPv6 地址和网段也走 IPv6。客户端如果只传了一个 IPv4 地址，域名规则无法命中。节点会拒绝未列入白名单的 IPv6 地址。
+在主菜单选择 **9 IPv6 出口白名单**。这项设置只作用于 Rkit 节点转发的流量。默认用 IPv4 连接目标。白名单域名只解析 IPv6，白名单里的 IPv6 地址和网段也走 IPv6。客户端如果只传了一个 IPv4 地址，域名规则无法命中。节点会拒绝未列入白名单的 IPv6 地址。
 
 例如选择 **2 添加本地规则**，输入 `DOMAIN,gspe1-ssl.ls.apple.com`。应用前检查当前网卡、IPv6 路由与源地址。应用会校验所有 Rkit 节点的配置并重启有改动的服务；失败时恢复原配置。清单和生成后的节点配置都保存在本机。更新管理脚本后，已有节点会在首次保存白名单时应用该出口策略。
 
@@ -70,7 +70,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 
 ## 时区与网络检测
 
-在 **10 时区设置** 可设置 `Asia/Shanghai`。**11 检测回程路由** 需要系统安装 `traceroute` 或 `tracepath`。
+在 **10 时区设置** 可设置 `Asia/Shanghai`，并查看生效时区和当前本地时间。**11 检测回程路由** 需要系统安装 `traceroute` 或 `tracepath`。
 
 诊断代码随 Rkit 分发。原版回程工具、引用文件和后续更新的对比依据见 [资源审查](docs/RESOURCE_AUDIT.md)。
 

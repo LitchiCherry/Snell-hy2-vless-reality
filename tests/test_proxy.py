@@ -113,17 +113,24 @@ class Regression(unittest.TestCase):
 
     def test_timezone_menu_checks_the_effective_timezone(self):
         get = ["timedatectl", "show", "--property=Timezone", "--value"]
-        with patch.object(m, "menu_choice", side_effect=["1", "0"]), patch.object(
+        clock = ["env", "-u", "TZ", "date", "+%Y-%m-%d %H:%M:%S %Z (%z)"]
+        with patch.object(m, "menu_choice", side_effect=["1", "1", "0"]), patch.object(
             m, "confirm", return_value=True
-        ), patch.object(m, "menu_result"), patch(
+        ) as confirm, patch(
             "builtins.print"
-        ), patch.object(m, "run", side_effect=[
-            SimpleNamespace(stdout="UTC"), None, SimpleNamespace(stdout="Asia/Shanghai"),
-            SimpleNamespace(stdout="Asia/Shanghai")
+        ) as output, patch.object(m, "run", side_effect=[
+            SimpleNamespace(stdout="UTC"), SimpleNamespace(stdout="2027-01-01 00:00:00 UTC (+0000)"),
+            None, SimpleNamespace(stdout="Asia/Shanghai"),
+            SimpleNamespace(stdout="2027-01-01 08:00:00 CST (+0800)"),
+            SimpleNamespace(stdout="2027-01-01 08:00:01 CST (+0800)"),
         ]) as run:
             m.timezone_menu()
         self.assertEqual([args.args[0] for args in run.call_args_list],
-                         [get, ["timedatectl", "set-timezone", "Asia/Shanghai"], get, get])
+                         [get, clock, ["timedatectl", "set-timezone", "Asia/Shanghai"], get, clock, clock])
+        confirm.assert_called_once()
+        output.assert_any_call("当前本地时间：2027-01-01 08:00:00 CST (+0800)")
+        output.assert_any_call("设置成功，时区已生效（Asia/Shanghai）。")
+        output.assert_any_call("当前已是北京时间（Asia/Shanghai）。")
 
     def test_return_route_uses_only_local_traceroute(self):
         with patch.object(m.shutil, "which", return_value="/usr/bin/traceroute"), patch(
@@ -683,6 +690,7 @@ class Regression(unittest.TestCase):
         ), patch("builtins.print") as output:
             m.ipv6_egress_menu()
         lines = [call.args[0] for call in output.call_args_list if call.args]
+        self.assertIn("仅对 Rkit 节点转发的流量生效。默认走 IPv4，白名单内的目标走 IPv6。", lines)
         start = lines.index("本地规则")
         self.assertEqual(lines[start:start+8], [
             "本地规则", "  DOMAIN  gspe1-ssl.ls.apple.com", "  IP-CIDR6  2606:4700::/32",

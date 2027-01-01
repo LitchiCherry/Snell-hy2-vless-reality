@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.24"
+VERSION = "2.2.25"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -848,6 +848,7 @@ def show_egress_rules(policy):
 def ipv6_egress_menu():
     while True:
         menu_screen("IPv6 出口白名单")
+        print("仅对 Rkit 节点转发的流量生效。默认走 IPv4，白名单内的目标走 IPv6。")
         policy = load_egress_policy()
         print(f"默认出口 IPv4 · 本地规则 {len(policy['local'])} 条 · 远程文件 {len(policy['sources'])} 个")
         print("1 查看白名单\n2 添加本地规则\n3 添加远程 Clash 规则文件\n4 刷新远程规则\n5 删除白名单条目\n0 返回上一级")
@@ -2545,19 +2546,34 @@ def bbr_menu():
 
 def timezone_menu():
     zone = "Asia/Shanghai"
+    query = ["timedatectl", "show", "--property=Timezone", "--value"]
+    current = run(query).stdout.strip()
+    feedback = ""
     while True:
         menu_screen("时区设置")
-        current = run(["timedatectl", "show", "--property=Timezone", "--value"]).stdout.strip()
         print(f"当前时区：{current}")
+        local_time = run(["env", "-u", "TZ", "date", "+%Y-%m-%d %H:%M:%S %Z (%z)"]).stdout.strip()
+        print(f"当前本地时间：{local_time}")
+        if feedback:
+            print(feedback)
         print(f"1 设为北京时间（{zone}）\n0 返回上一级")
         if menu_choice("01") == "0":
             return
-        if current != zone and confirm(f"将本机时区改为 {zone}？"):
+        if current == zone:
+            feedback = f"当前已是北京时间（{zone}）。"
+            continue
+        if not confirm(f"将本机时区改为 {zone}？"):
+            feedback = "已取消设置。"
+            continue
+        try:
             run(["timedatectl", "set-timezone", zone])
-            if run(["timedatectl", "show", "--property=Timezone", "--value"]).stdout.strip() != zone:
+            current = run(query).stdout.strip()
+            if current != zone:
                 raise Failure("系统未应用新时区。")
-            print(f"时区已设为 {zone}。")
-            menu_result()
+        except Failure as error:
+            feedback = f"时区设置未完成：{error}"
+        else:
+            feedback = f"设置成功，时区已生效（{zone}）。"
 
 
 def return_route_test():
