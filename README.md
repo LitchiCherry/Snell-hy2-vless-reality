@@ -4,6 +4,22 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 **管理脚本 v2.2.17** · [定制核心 sing-box 1.14.13-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
+## 一键运行
+
+在 Linux VPS 的 root 终端执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
+
+```bash
+(
+  set -e
+  dir=$(mktemp -d)
+  cd "$dir"
+  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17
+  curl -fsSL "$url/proxy.py" -o proxy.py
+  echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c -
+  python3 -I proxy.py
+)
+```
+
 ## 参考项目与来源
 
 | 功能 | 参考来源 | Rkit 中的用途 |
@@ -36,20 +52,6 @@ Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一�
 
 [下载 v2.2.17 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.17)。管理包包含脚本、资源清单、文档和测试。在线安装会从本仓库获取对应架构的核心。离线部署见下方说明。
 
-在 VPS 上执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
-
-```bash
-(
-  set -e
-  dir=$(mktemp -d)
-  cd "$dir"
-  url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17
-  curl -fsSL "$url/proxy.py" -o proxy.py
-  echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c -
-  python3 -I proxy.py
-)
-```
-
 主菜单会用边框单独显示协议状态。在支持颜色的终端中，运行中的状态文字为绿色。设置 NO_COLOR 可关闭颜色。
 
 首次进入菜单时自动安装到 `/usr/local/bin/Rkit`。此时尚未创建节点。选择协议，再选 **1 安装**，按提示设置端口和连接地址。以后登录 VPS 可输入 `rkit` 或 `Rkit`，两条命令打开同一个菜单。
@@ -59,7 +61,7 @@ rkit
 ```
 
 - 查看节点状态用 `Rkit --status`，查看脚本版本用 `Rkit --version`。
-- 更新管理脚本可重新执行上面的下载命令。已有同名第三方程序时会拒绝覆盖。若 PATH 未包含安装目录，请使用完整路径。
+- 更新管理脚本可重新执行[一键运行命令](#一键运行)。已有同名第三方程序时会拒绝覆盖。若 PATH 未包含安装目录，请使用完整路径。
 - 从旧版升级后，兼容的已有节点会更新服务钩子，现有服务继续运行。如使用 UFW，可在主菜单 **7 防火墙管理 → 3 删除 UFW 放行端口** 按编号删除选定规则。管理脚本更新与节点核心更新是独立操作。
 
 ## 协议选择
