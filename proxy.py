@@ -27,8 +27,9 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.25"
+VERSION = "2.2.26"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
+MANAGER_HEADER = b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
  'revision': 'e154af25aba0511eb2d8efd89178c5e2ed619007',
@@ -1168,18 +1169,30 @@ def lowercase_shortcut_owned(alias):
     return alias.is_symlink() and os.readlink(alias) == SHORTCUT.name
 
 
+def manager_version(data):
+    match = re.search(rb'^VERSION = "(\d+)\.(\d+)\.(\d+)"$', data, re.MULTILINE)
+    if not data.startswith(MANAGER_HEADER) or not match:
+        raise Failure("无法识别 Rkit 管理脚本版本。")
+    return tuple(map(int, match.groups()))
+
+
 def install_shortcut():
     source = Path(__file__).resolve()
     installed = SHORTCUT.exists()
     if SHORTCUT.is_symlink() or (installed and not SHORTCUT.is_file()):
         raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
-    if installed and not SHORTCUT.read_bytes().startswith(b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"):
+    existing = SHORTCUT.read_bytes() if installed else None
+    if installed and not existing.startswith(MANAGER_HEADER):
         raise Failure(f"{SHORTCUT} 被其他程序占用，未覆盖。")
     updated = False
-    if source != SHORTCUT and (not installed or source.read_bytes() != SHORTCUT.read_bytes()
-                               or SHORTCUT.stat().st_mode & 0o777 != 0o755):
-        copy(source,SHORTCUT,0o755)
-        updated = True
+    if source != SHORTCUT:
+        source_data = source.read_bytes()
+        source_version = manager_version(source_data)
+        if existing is not None and manager_version(existing) > source_version:
+            return True
+        if existing is None or existing != source_data or SHORTCUT.stat().st_mode & 0o777 != 0o755:
+            copy(source,SHORTCUT,0o755)
+            updated = True
     alias = SHORTCUT.with_name("rkit")
     if not lowercase_shortcut_owned(alias):
         if alias.exists() or alias.is_symlink():
@@ -1192,6 +1205,52 @@ def install_shortcut():
             updated = True
     if updated:
         print("输入 rkit 或 Rkit 打开管理菜单。")
+
+
+def update_manager():
+    need("curl")
+    if not check_rkit_shortcut():
+        raise Failure("没有找到已安装的 Rkit 快捷命令。")
+    installed = manager_version(SHORTCUT.read_bytes())
+    running = tuple(int(part) for part in VERSION.split("."))
+    curl = ["curl", "-q", "-fsSL", "--proto", "=https", "--proto-redir", "=https",
+            "--connect-timeout", "8", "--max-time", "30", "--max-redirs", "5"]
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        release = work / "release.json"
+        run([*curl, "--max-filesize", "262144", "-o", release,
+             f"https://api.github.com/repos/{REPO}/releases/latest"])
+        info = json.loads(release.read_text())
+        tag = info.get("tag_name", "") if isinstance(info, dict) else ""
+        if not isinstance(tag, str) or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+            raise Failure("无法识别 GitHub 上的最新 Rkit 版本。")
+        latest = tuple(int(part) for part in tag[1:].split("."))
+        if latest <= installed:
+            if running < installed:
+                print("已安装更新版本，正在重新打开菜单。", flush=True)
+                return True
+            print(f"当前已安装 v{'.'.join(map(str, installed))}，无需更新。")
+            return False
+        base = f"https://github.com/{REPO}/releases/download/{tag}"
+        checksum = work / "SHA256SUMS"
+        candidate = work / "proxy.py"
+        run([*curl, "--max-filesize", "16384", "-o", checksum, f"{base}/SHA256SUMS"])
+        digests = re.findall(r"^([0-9a-f]{64})  proxy\.py$", checksum.read_text(), re.MULTILINE)
+        if len(digests) != 1:
+            raise Failure("发布校验文件未包含唯一的 proxy.py SHA-256。")
+        run([*curl, "--max-filesize", "2097152", "-o", candidate, f"{base}/proxy.py"])
+        data = candidate.read_bytes()
+        if sha(candidate) != digests[0]:
+            raise Failure("新版脚本 SHA-256 校验失败，原版本仍可使用。")
+        if manager_version(data) != latest:
+            raise Failure("脚本版本与 GitHub 发布标签不一致。")
+        try:
+            compile(data, str(candidate), "exec")
+        except (SyntaxError, ValueError) as error:
+            raise Failure("新版脚本语法检查失败，原版本仍可使用。") from error
+        copy(candidate, SHORTCUT, 0o755)
+    print(f"已更新至 Rkit {tag}，正在重新打开菜单。", flush=True)
+    return True
 
 
 def show_hy2_redirects(rules, port=None):
@@ -2114,7 +2173,7 @@ def check_rkit_shortcut():
     if not (SHORTCUT.exists() or SHORTCUT.is_symlink()):
         return False
     trusted_path(SHORTCUT)
-    if not SHORTCUT.read_bytes().startswith(b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"):
+    if not SHORTCUT.read_bytes().startswith(MANAGER_HEADER):
         raise Failure(f"{SHORTCUT} 不属于 Rkit，未删除。")
     return True
 
@@ -2622,7 +2681,9 @@ def main():
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
         try:
-            install_shortcut()
+            if install_shortcut():
+                print("正在打开本机已安装的新版 Rkit。", flush=True)
+                return True
             refresh_service_helpers()
         except (Failure,OSError) as e:
             print(f"快捷命令或现有节点钩子更新失败。{e}")
@@ -2632,8 +2693,8 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice(range(13))
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 更新本脚本\n13 卸载本脚本服务并删除所有节点\n0 退出")
+            k=menu_choice(range(14))
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
@@ -2641,7 +2702,7 @@ def main():
             elif k=="7":firewall_menu()
             elif k=="8":core_menu()
             elif k=="9":ipv6_egress_menu()
-            elif k in ("4","6","10","11","12"):
+            elif k in ("4","6","10","11","12","13"):
                 try:
                     if k=="4":
                         if export_menu():return
@@ -2651,6 +2712,11 @@ def main():
                         menu_screen("检测回程路由")
                         return_route_test()
                         menu_result()
+                    elif k=="12":
+                        menu_screen("更新本脚本")
+                        if update_manager():
+                            return True
+                        menu_result()
                     elif uninstall_rkit():return
                 except Cancelled:
                     continue
@@ -2658,7 +2724,9 @@ def main():
                     print("操作失败："+str(e))
                     menu_result()
 if __name__=="__main__":
-    try:main()
+    try:
+        if main():
+            os.execv(sys.executable, [sys.executable, "-I", str(SHORTCUT)])
     except (Failure,ValueError,OSError) as e:print("未完成："+str(e),file=sys.stderr);sys.exit(1)
     except (KeyboardInterrupt,EOFError):print("\n已退出。");sys.exit(130)
 

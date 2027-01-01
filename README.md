@@ -2,7 +2,7 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.25](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.26](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
@@ -12,12 +12,12 @@
 url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/download; curl -fsSL "$url/proxy.py" -o proxy.py && curl -fsSL "$url/SHA256SUMS" | grep -E '^[0-9a-f]{64}  proxy[.]py$' | sha256sum -c - && python3 -I proxy.py
 ```
 
-以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
+以后输入 `rkit` 或 `Rkit` 即可打开菜单。也可在主菜单选择 **12 更新本脚本**，校验并安装最新版后会自动打开新版菜单。
 
 本页对应版本的脚本摘要可用于单独核对。
 
 ```text
-5594abe97515509e87fefee02aac9ffd54d2bce9fe95d996cdffa2f82e4f0308  proxy.py
+b78ffd2782b519134864883b2abb85c8e6c77aee7b422048f8e4ca0ca4ee0778  proxy.py
 ```
 
 ## 运行环境
@@ -58,7 +58,8 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 9 IPv6 出口白名单 | 添加本地规则、导入或刷新远程规则文件 |
 | 10 时区设置 | 查看当前时区，按需设为北京时间 |
 | 11 检测回程路由 | 从 VPS 追踪到电信、联通、移动和教育网的八个目标 |
-| 12 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
+| 12 更新本脚本 | 从 GitHub 下载并校验最新版，更新后自动打开新版菜单 |
+| 13 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
 主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
 

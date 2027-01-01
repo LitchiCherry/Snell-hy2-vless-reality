@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import json
 import tempfile
@@ -17,11 +18,12 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","13","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
             diagnostics = [stack.enter_context(patch.object(m, name)) for name in
-                           ("timezone_menu", "return_route_test")]
+                           ("timezone_menu", "return_route_test", "update_manager")]
+            diagnostics[-1].return_value = False
             output = stack.enter_context(patch("builtins.print"))
             m.main()
             export.assert_called_once()
@@ -31,14 +33,69 @@ class Regression(unittest.TestCase):
             menu = next(call.args[0] for call in output.call_args_list
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
-            self.assertEqual(menu.splitlines()[-6:],
+            self.assertEqual(menu.splitlines()[-7:],
                              ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 时区设置",
-                              "11 检测回程路由", "12 卸载本脚本服务并删除所有节点", "0 退出"])
+                              "11 检测回程路由", "12 更新本脚本", "13 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
                 m.install_shortcut()
                 copy.assert_not_called()
+
+    def test_update_manager_checks_digest_and_atomically_replaces_shortcut(self):
+        old = m.MANAGER_HEADER + f'VERSION = "{m.VERSION}"\n'.encode()
+        new = m.MANAGER_HEADER + b'VERSION = "99.0.0"\n'
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            shortcut = Path(directory)/"Rkit"
+            alias = shortcut.with_name("rkit")
+            shortcut.write_bytes(old)
+            if not alias.exists():
+                alias.symlink_to("Rkit")
+            stack.enter_context(patch.object(m, "SHORTCUT", shortcut))
+            stack.enter_context(patch.object(m, "trusted_path"))
+            stack.enter_context(patch.object(m, "need"))
+            stack.enter_context(patch("builtins.print"))
+
+            for valid in (False, True):
+                def download(args):
+                    file = args[args.index("-o") + 1]
+                    sources = {
+                        "release.json": ("https://api.github.com/repos/"+m.REPO+"/releases/latest",
+                                         b'{"tag_name":"v99.0.0"}'),
+                        "SHA256SUMS": ("/releases/download/v99.0.0/SHA256SUMS",
+                                       f"{hashlib.sha256(new if valid else old).hexdigest()}  proxy.py\n".encode()),
+                        "proxy.py": ("/releases/download/v99.0.0/proxy.py", new),
+                    }
+                    url, data = sources[file.name]
+                    self.assertTrue(args[-1].endswith(url))
+                    file.write_bytes(data)
+                with patch.object(m, "run", side_effect=download):
+                    if not valid:
+                        with self.assertRaisesRegex(m.Failure, "SHA-256"):
+                            m.update_manager()
+                        self.assertEqual(shortcut.read_bytes(), old)
+                    else:
+                        self.assertTrue(m.update_manager())
+                        self.assertEqual(alias.read_bytes(), new)
+                        self.assertEqual(shortcut.stat().st_mode & 0o777, 0o755)
+            self.assertTrue(m.install_shortcut())
+            self.assertEqual(shortcut.read_bytes(), new)
+
+    def test_update_selection_exits_old_menu_and_releases_lock(self):
+        with ExitStack() as stack:
+            lock = stack.enter_context(tempfile.TemporaryFile())
+            for key, value in {"root_required": None, "install_shortcut": False,
+                               "refresh_service_helpers": None, "status": None}.items():
+                stack.enter_context(patch.object(m, key, return_value=value))
+            stack.enter_context(patch.object(m.sys, "argv", ["Rkit"]))
+            stack.enter_context(patch.object(m.os, "umask"))
+            stack.enter_context(patch.object(m, "open", return_value=lock))
+            stack.enter_context(patch.object(m, "menu_choice", return_value="12"))
+            stack.enter_context(patch("builtins.print"))
+            update = stack.enter_context(patch.object(m, "update_manager", return_value=True))
+            self.assertTrue(m.main())
+            self.assertTrue(lock.closed)
+            update.assert_called_once_with()
 
     def test_existing_shortcut_gets_lowercase_alias(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(m,"SHORTCUT",Path(tmp)/"manager-command"):

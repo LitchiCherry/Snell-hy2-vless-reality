@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "时区设置后显示实际生效的时区和本地时间。IPv6 白名单入口说明节点转发流量的默认 IPv4 和白名单 IPv6 策略。" \
+              --notes "主菜单新增「更新本脚本」。自动下载并校验最新版，更新成功后启动新版菜单。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager
