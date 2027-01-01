@@ -76,6 +76,17 @@ if __name__ == "__main__":
         raise SystemExit("Run as root on an explicitly marked disposable Ubuntu VM only")
     m.root_required()
     m.ASSET_DIR = Path(sys.argv[1]).resolve()
+    timezone_status = ["timedatectl", "show", "--property=Timezone", "--value"]
+    original_zone = m.run(timezone_status).stdout.strip()
+    try:
+        with patch.object(m, "menu_choice", side_effect=["1", "0"]), patch.object(
+            m, "confirm", return_value=True
+        ):
+            m.timezone_menu()
+        assert m.run(timezone_status).stdout.strip() == "Asia/Shanghai"
+        print("PASS: confirmed the system timezone was changed to Asia/Shanghai")
+    finally:
+        m.run(["timedatectl", "set-timezone", original_zone])
     for p in ("snell","hy2","reality"):
         if any(f.exists() for f in (m.cfgdir(p),m.unitpath(p),m.bindir(p))):
             raise SystemExit("test requires a clean machine")
