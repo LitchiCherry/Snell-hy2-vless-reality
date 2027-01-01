@@ -98,6 +98,42 @@ class Regression(unittest.TestCase):
                 self.assertEqual(m.confirm("继续？"),expected)
                 prompt.assert_called_once_with("继续？ [y/n]")
 
+    def test_core_cleanup_requires_two_explicit_confirmations(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            for key in ("ROOT", "BIN", "UNIT", "CACHE"):
+                stack.enter_context(patch.object(m, key, root/key))
+            stack.enter_context(patch.object(m, "trusted_path"))
+            stack.enter_context(patch("builtins.print"))
+            m.write(m.meta("hy2"), m.jd({"core_version": m.CORE_VERSION}))
+            old = m.CACHE/m.PREVIOUS_CORE["assets"][0]["name"]
+            current = m.CACHE/m.LOCK["assets"][0]["name"]
+            unrelated = m.CACHE/"sing-box-manual-backup.tar.gz"
+            for file in (old, current, unrelated):
+                m.write(file, "fixture")
+            for answers in ([""], ["n"], ["y", ""], ["y", "n"]):
+                with patch.object(m, "prompt", side_effect=answers):
+                    m.clean_old_cores()
+                self.assertTrue(old.is_file())
+            with patch.object(m, "prompt", side_effect=["y", "y"]) as prompt:
+                m.clean_old_cores()
+            self.assertEqual(prompt.call_count, 2)
+            self.assertFalse(old.exists())
+            self.assertTrue(current.is_file())
+            self.assertTrue(unrelated.is_file())
+
+    def test_core_cleanup_refuses_when_a_node_still_uses_old_core(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            for key in ("ROOT", "BIN", "UNIT", "CACHE"):
+                stack.enter_context(patch.object(m, key, root/key))
+            stack.enter_context(patch.object(m, "trusted_path"))
+            old = m.PREVIOUS_CORE["core_version"]
+            m.write(m.meta("hy2"), m.jd({"core_version": old}))
+            with patch.object(m, "prompt") as prompt, self.assertRaisesRegex(m.Failure, "Hysteria2"):
+                m.clean_old_cores()
+            prompt.assert_not_called()
+
     def test_rkit_collision(self):
         with tempfile.TemporaryDirectory() as d, patch.object(m,"SHORTCUT",Path(d)/"Rkit"):
             m.SHORTCUT.write_text("other")

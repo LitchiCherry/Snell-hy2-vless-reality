@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "HY2 状态栏显示 UDP 跳跃范围。增加 Ubuntu 24.04 至 26.10 兼容性测试，更新项目首页。" \
+              --notes "主菜单新增 sing-box 核心管理。清理旧核心前请逐个测试节点，确认可用后两次输入 y，才会删除本机旧核心下载包。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

@@ -2,14 +2,14 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.19](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.20](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.19/proxy.py -o proxy.py && echo '31942e999716ac0bc279410fd11c51b820cf5884dcf22286030268f9cd9edfcf  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.20/proxy.py -o proxy.py && echo '780e0bb1bfba77e79f6ba6a6135b68516315740f0eabe733c650013872cb5716  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -49,13 +49,15 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 6 删除已部署节点 | 选择要删除的 Rkit 节点，停止服务并取消开机启动 |
 | 7 防火墙管理 | 查看 UFW 规则、本机监听和端口现状，添加或删除 UFW 放行 |
 | 8 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
-| 9 更新 sing-box 核心 | 逐个检查节点配置，全部通过后统一更新。升级失败时尝试恢复受影响节点 |
+| 9 sing-box 核心管理 | 检查所有节点并统一更新，或清理旧核心缓存 |
 
 主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
 
 ## 下载与维护
 
-三个协议都使用 sing-box **1.14.13-rkit.1**，各自使用独立的配置和 systemd 服务。更新管理脚本后，已有节点继续使用原核心。需要切换时，在主菜单选 **9 更新 sing-box 核心**。
+三个协议都使用 sing-box **1.14.13-rkit.1**，各自使用独立的配置和 systemd 服务。更新管理脚本后，已有节点继续使用原核心。需要切换时，在主菜单选 **9 sing-box 核心管理 → 1 更新 sing-box 核心**。脚本逐个检查节点配置，全部通过后才更新。
+
+逐个测试节点并确认新核心可用后，可选 **9 sing-box 核心管理 → 2 清理旧核心**。两次输入 `y` 才会删除列出的旧核心下载包。
 
 - [管理脚本、离线管理包和校验值](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest)
 - [四种架构的 sing-box 核心和离线源码](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1)

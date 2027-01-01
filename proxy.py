@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.19"
+VERSION = "2.2.20"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -236,11 +236,11 @@ def menu_result():
 def prompt(s, default=None):
     suffix = f" [{default}]" if default is not None else ""
     return input(s+suffix+": ").strip() or (str(default) if default is not None else "")
-def confirm(s):
+def confirm(s, *, default=True):
     while True:
         answer = prompt(s + " [y/n]").lower()
         if answer in ("", "y", "n"):
-            return answer != "n"
+            return answer == "y" or (not answer and default)
         print("请输入 y 或 n。")
 
 def menu_choice(allowed, label="请选择", default=None):
@@ -1239,7 +1239,7 @@ def new_install(p):
 
 def require_upgrade(p):
     if read_meta(p).get("core_version") not in (CORE_VERSION,PREVIOUS_CORE["core_version"]) or unitpath(p).read_text()!=service_text(p):
-        raise Failure("请先在主菜单中检查「更新 sing-box 核心」。")
+        raise Failure("请先在主菜单的「sing-box 核心管理」中检查更新。")
 
 
 def modify(p):
@@ -1412,6 +1412,66 @@ def update_core():
                 raise Failure("核心升级失败，以下节点回滚未完成：" + "、".join(failures)) from error
             raise Failure(f"{PROTO[changed[-1][0]]} 核心升级失败，已恢复所有受影响节点。") from error
         print(f"核心已更新至 sing-box {CORE_VERSION}。")
+
+
+def check_core_cleanup():
+    for protocol in PROTO:
+        path = meta(protocol)
+        if not path.exists() and not path.is_symlink():
+            if unitpath(protocol).exists() or binary(protocol).exists():
+                raise Failure(f"{PROTO[protocol]} 仍有服务或核心文件，请先核对节点状态。")
+            continue
+        trusted_path(path)
+        if read_meta(protocol).get("core_version") != CORE_VERSION:
+            raise Failure(f"{PROTO[protocol]} 尚未使用当前核心，请先完成升级。")
+
+
+def clean_old_cores():
+    check_core_cleanup()
+    pattern = re.compile(r"sing-box-(\d+)\.(\d+)\.(\d+)-rkit\.(\d+)-linux-(?:amd64|arm64|386|armv7)\.tar\.gz")
+    current = tuple(map(int, re.findall(r"\d+", CORE_VERSION)))
+    candidates = []
+    for file in sorted(CACHE.glob("sing-box-*-linux-*.tar.gz")):
+        match = pattern.fullmatch(file.name)
+        if match and tuple(map(int, match.groups())) < current:
+            trusted_path(file)
+            candidates.append(file)
+    if not candidates:
+        print("没有可清理的旧核心缓存。")
+        return
+    print("请先用客户端逐个测试新核心下的所有已部署节点，确认都能正常使用后再删除。")
+    print("以下旧核心下载包将从本机删除。以后需要回滚时，可从项目发布页重新下载。")
+    for file in candidates:
+        print(f"  {file.name}")
+    if not confirm("已测试所有已部署节点，确认正常并继续？", default=False):
+        return
+    if not confirm(f"再次确认删除这 {len(candidates)} 个旧核心缓存文件？", default=False):
+        return
+    check_core_cleanup()
+    for file in candidates:
+        trusted_path(file)
+    for file in candidates:
+        file.unlink()
+    print(f"已清理 {len(candidates)} 个旧核心缓存文件。")
+
+
+def core_menu():
+    while True:
+        menu_screen("sing-box 核心管理")
+        print("1 更新 sing-box 核心\n2 清理旧核心\n0 返回上一级")
+        choice = menu_choice("012")
+        if choice == "0":
+            return
+        try:
+            if choice == "1":
+                update_core()
+            else:
+                clean_old_cores()
+        except Cancelled:
+            continue
+        except (Failure, OSError, ValueError, KeyError) as error:
+            print(f"未完成：{error}")
+        menu_result()
 
 
 def snell_version(m):
@@ -2167,22 +2227,19 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 卸载本脚本服务并删除所有节点\n9 更新 sing-box 核心\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 卸载本脚本服务并删除所有节点\n9 sing-box 核心管理\n0 退出")
             k=menu_choice("0123456789")
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
             elif k=="5":bbr_menu()
             elif k=="7":firewall_menu()
-            elif k in ("4","6","8","9"):
+            elif k=="9":core_menu()
+            elif k in ("4","6","8"):
                 try:
                     if k=="4":
                         if export_menu():return
                     elif k=="6":cleanup_menu()
-                    elif k=="9":
-                        menu_screen("更新 sing-box 核心")
-                        update_core()
-                        menu_result()
                     elif uninstall_rkit():return
                 except Cancelled:
                     continue
