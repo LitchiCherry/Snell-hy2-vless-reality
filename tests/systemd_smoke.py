@@ -46,6 +46,24 @@ def check_core_upgrade(protocol, unit):
     assert m.is_active(unit)
     print("PASS: failed upgrade restored old core and service, then successful upgrade")
 
+def check_egress_migration(protocol, unit):
+    path = m.conf(protocol)
+    legacy = m.legacy_egress_config(m.json.loads(path.read_text()))
+    m.write(path, m.jd(legacy))
+    policy = {"local": m.parse_egress_rules("DOMAIN,gspe1-ssl.ls.apple.com"), "sources": {}}
+    # External IPv6 reachability is tested separately. Here systemd must
+    # accept the real generated config and load it after a fresh start.
+    with patch.object(m, "check_ipv6_egress"):
+        m.apply_egress_policy(policy)
+    assert m.load_egress_policy() == policy
+    assert "gspe1-ssl.ls.apple.com" in path.read_text()
+    m.run(["systemctl", "stop", unit])
+    m.start_check(protocol)
+    assert m.is_active(unit)
+    m.apply_egress_policy({"local": [], "sources": {}})
+    assert "gspe1-ssl.ls.apple.com" not in path.read_text()
+    print("PASS: existing HY2 service applied the egress policy and restarted with it")
+
 if __name__ == "__main__":
     release = {}
     for line in Path("/etc/os-release").read_text().splitlines():
@@ -82,6 +100,8 @@ if __name__ == "__main__":
                 assert uid!=0
                 if p=="snell":
                     check_core_upgrade(p, unit)
+                if p=="hy2":
+                    check_egress_migration(p, unit)
                 snapshot=m.save_snapshot(p)
                 m.run(["systemctl","stop",unit])
                 assert not (m.ROOT/(".table-rkit_src_"+p)).exists()
