@@ -2,7 +2,7 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.29](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.30](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
@@ -17,7 +17,7 @@ url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/down
 本页对应版本的脚本摘要可用于单独核对。
 
 ```text
-d8436c88fdef5175fdb504d99ee9a3af2d1cf571b62431ab7e7f4ebdd939f34a  proxy.py
+11374f61b5662e5f7fba62d28a2167295fb8dd951175201b8797739cc1f5fd26  proxy.py
 ```
 
 ## 运行环境
@@ -68,7 +68,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 
 主菜单 **12 广告域名拦截** 默认关闭。开启后由 Rkit 管理的 Snell、HY2 和 VLESS REALITY 共用订阅。内置 Peter Lowe 精简名单，也可添加 HTTPS 域名列表、Hosts 或 Clash 域名规则文件。只处理经节点转发的连接。目标只提供 IP 时会尝试从 HTTP、TLS 或 QUIC 读取可见域名，匹配才拦截。没有可见域名时按已有策略转发。
 
-自动更新默认每 24 小时，可设置为 1 至 168 小时，定时器每小时检查。下载或配置验证失败时保留上一份规则。应用有变化的规则时，会依次重启需要重新加载配置的运行中节点。
+自动更新默认每 24 小时，可设置为 1 至 168 小时，定时器每小时检查。下载或配置验证失败时保留上一份规则。应用有变化的规则时，会依次重启需要重新加载配置的运行中节点，并显示每个节点的重启和检查进度。
 
 在广告域名拦截菜单选择 **7 开启或关闭记录** 后，可用 **6 查看拦截记录** 汇总过去一小时的广告拒绝。相同域名和协议合并计数，最近命中排在前面。每页 50 条，回车看下一页，输入 0 返回上一级。记录默认关闭，新增的记录只包含被广告规则拒绝的域名和识别方式。
 

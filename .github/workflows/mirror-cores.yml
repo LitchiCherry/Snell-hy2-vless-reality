@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "新增可选广告拦截记录，按域名与协议合并计数，统一显示三个协议的最近命中。" \
+              --notes "保存广告拦截或 IPv6 白名单时显示逐节点进度，跳过重复启动已正常运行的订阅定时器。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

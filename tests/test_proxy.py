@@ -601,6 +601,17 @@ class Regression(unittest.TestCase):
                 m.refresh_ads_if_due()
                 refresh.assert_not_called()
 
+    def test_ads_settings_skip_restarting_an_enabled_active_timer(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            m, "UNIT", Path(directory)
+        ), patch.object(m, "check_ads_units"), patch.object(
+            m, "is_active", return_value=True
+        ), patch.object(m, "run", return_value=SimpleNamespace(stdout="enabled\n")) as run:
+            for name, content in m.ads_units().items():
+                (m.UNIT / name).write_text(content)
+            m.ensure_ads_timer()
+        run.assert_called_once_with(["systemctl", "show", "-p", "UnitFileState", "--value", m.ADS_TIMER])
+
     def test_view_none_returns_to_parent(self):
         with patch.object(m,"prompt",return_value="2"), patch.object(m,"owned",return_value=False), patch(
             "builtins.print"

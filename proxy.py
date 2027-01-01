@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.29"
+VERSION = "2.2.30"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 MANAGER_HEADER = b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
@@ -812,21 +812,30 @@ def apply_node_policy(path, policy, label, *, automatic=False, before_apply=None
         if not automatic and not confirm(f"保存{label}设置" + ("，并依次重启配置有变化的运行中节点" if any(item[3] for item in pending) else "") + "？"):
             return False
         if before_apply is not None:
+            print("正在检查自动更新定时器…", flush=True)
             before_apply()
         changed = []
         try:
-            for protocol, old, desired, active, previous_unit, desired_unit in pending:
+            for index, (protocol, old, desired, active, previous_unit, desired_unit) in enumerate(pending, 1):
+                name = PROTO[protocol]
+                print(f"[{index}/{len(pending)}] 正在应用 {name} 配置…", flush=True)
                 changed.append((protocol, old, active, previous_unit, desired_unit))
                 write(conf(protocol), desired)
                 if previous_unit != desired_unit:
+                    print(f"{name}：正在重新加载 systemd 服务定义…", flush=True)
                     write(unitpath(protocol), desired_unit, 0o644)
                     run(["systemctl", "daemon-reload"])
                 if active:
+                    print(f"{name}：正在重启并检查监听端口…", flush=True)
                     start_check(protocol)
+                    print(f"{name}：服务已恢复运行。", flush=True)
+                else:
+                    print(f"{name}：配置已写入，启动节点后生效。", flush=True)
             write(path, jd(policy))
         except (Exception, KeyboardInterrupt) as error:
             rollback_failed = []
             for protocol, old, active, previous_unit, desired_unit in reversed(changed):
+                print(f"{PROTO[protocol]}：操作中断，正在恢复原配置…", flush=True)
                 try:
                     write(conf(protocol), old)
                     if previous_unit != desired_unit:
@@ -970,6 +979,10 @@ def ensure_ads_timer():
             created.append(path)
     if created:
         run(["systemctl", "daemon-reload"])
+    elif is_active(ADS_TIMER):
+        enabled = run(["systemctl", "show", "-p", "UnitFileState", "--value", ADS_TIMER]).stdout.strip()
+        if enabled == "enabled":
+            return
     set_boot_start(ADS_TIMER, True)
     run(["systemctl", "start", ADS_TIMER])
     if not is_active(ADS_TIMER):
