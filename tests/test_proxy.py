@@ -341,9 +341,9 @@ class Regression(unittest.TestCase):
         self.assertIn("=== Loon ===",str(output.call_args_list))
 
     def test_hy2_menu_exposes_hopping_option(self):
-        with patch.object(m,"prompt",side_effect=["9","0"]), patch.object(m,"set_hopping") as hopping, patch("builtins.print") as output:
+        with patch.object(m,"prompt",side_effect=["8","0"]), patch.object(m,"set_hopping") as hopping, patch("builtins.print") as output:
             m.menu_protocol("hy2")
-        output.assert_any_call("9 设置 UDP 跳跃端口")
+        output.assert_any_call("8 设置 UDP 跳跃端口")
         hopping.assert_called_once_with()
 
     def test_view_none_returns_to_parent(self):
@@ -440,6 +440,37 @@ class Regression(unittest.TestCase):
             self.assertEqual([c.args for c in deletion.call_args_list],[("snell",),("hy2",)])
             self.assertTrue(shortcut.exists())
 
+    def test_global_upgrade_checks_every_node_before_modifying_any(self):
+        old = m.PREVIOUS_CORE["core_version"]
+        with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
+            for key in ("ROOT", "BIN", "UNIT"):
+                stack.enter_context(patch.object(m, key, Path(t)/key))
+            for p in m.PROTO:
+                m.write(m.meta(p), m.jd({"backend": "sing-box", "core_version": old}))
+                m.write(m.conf(p), "{}")
+                m.write(m.unitpath(p), m.service_text(p))
+                m.write(m.binary(p), b"old", 0o755)
+            stack.enter_context(patch.object(m, "trusted_path"))
+            stack.enter_context(patch.object(m, "config_text", return_value="{}"))
+            stack.enter_context(patch.object(m, "is_active", return_value=True))
+            stack.enter_context(patch.object(
+                m, "stage_binary", side_effect=lambda p, v, d: m.write(d, b"old" if v == old else b"new")
+            ))
+            confirm = stack.enter_context(patch.object(m, "confirm"))
+            output = stack.enter_context(patch("builtins.print"))
+            def validate(args, **kwargs):
+                incompatible = args[-1] == m.conf("hy2")
+                return SimpleNamespace(returncode=int(incompatible), stderr='unknown field "legacy_field"' if incompatible else "")
+            stack.enter_context(patch.object(m, "run", side_effect=validate))
+            m.update_core()
+            confirm.assert_not_called()
+            self.assertTrue(all(m.binary(p).read_bytes() == b"old" for p in m.PROTO))
+            self.assertTrue(all(m.read_meta(p)["core_version"] == old for p in m.PROTO))
+            messages = str(output.call_args_list)
+            self.assertIn("Hysteria2", messages)
+            self.assertIn("legacy_field", messages)
+            self.assertIn("VLESS REALITY (Vision)：配置通过", messages)
+
     def test_lifecycle_isolation(self):
         # Exercise manager mutation paths without host systemd or firewall.
         with tempfile.TemporaryDirectory() as t, ExitStack() as stack:
@@ -475,7 +506,6 @@ class Regression(unittest.TestCase):
                 run.reset_mock()
                 with patch.object(m,"prompt",side_effect=["1","30001"]):m.modify(p)
                 self.assertEqual(other,{q:state(q) for q in other})
-                m.update(p);self.assertEqual(other,{q:state(q) for q in other})
                 with patch.object(m,"is_active",side_effect=[False,False]):
                     m.uninstall(p)
                 commands=[c.args[0] for c in run.call_args_list]

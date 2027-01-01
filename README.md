@@ -1,15 +1,15 @@
 # Rkit · Snell / Hysteria2 / VLESS REALITY
 
-Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。每个协议使用独立的 sing-box 可执行文件、配置和 systemd 服务，改端口、更新核心或重启时只操作选中的节点。
+Rkit 是一个面向 Linux VPS 的中文交互式管理脚本。可以只装一个协议，也可以在同一台机器上运行三个协议。三个协议使用同一个固定版本的 sing-box 核心，各自保留配置、systemd 服务和核心副本。核心统一升级，改端口和日常启停可按节点操作。
 
-**管理脚本 v2.2.17** · [定制核心 sing-box 1.14.13-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
+**管理脚本 v2.2.18** · [定制核心 sing-box 1.14.13-rkit.1](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1) · [自动测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/mirror-cores.yml)
 
 ## 一键运行
 
 在 Linux VPS 的 root 终端执行以下命令，下载固定版本的 [proxy.py](proxy.py) 并按此处固定的 SHA-256 校验。脚本以 root 权限运行，请先审阅源码。独立保存可信摘要，避免仅依赖下载目录中的校验文件。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.17/proxy.py -o proxy.py && echo '00310cfff63fe976629365a84ae2e441a84d47ca93d6cb2453e7c60fa008228e  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.18/proxy.py -o proxy.py && echo 'ba6895afac79f3a35788857fe2acf98923871e4b80562e5fa973934800de24db  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 ## 参考项目与来源
@@ -32,7 +32,7 @@ curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/down
 
 ## 从旧版升级
 
-**请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，逐个进入已托管协议的 **4 更新核心**，选择原协议版本。每次只重启当前节点，确认可用后再升级下一个。旧服务在升级前仍按原权限运行。
+**请保留独立的 SSH 登录通道。** 首先记录客户端公网地址和现有端口。旧版 HY2 已开启跳跃时，先核对专用表没有其他程序的规则，再用旧版关闭跳跃。更新管理脚本后，在主菜单选择 **9 更新 sing-box 核心**。脚本会用候选核心逐个检查已部署节点的现有配置和生成配置，并提示对应协议要核对的字段。全部通过后统一确认，依次更新并重启原本在运行的节点。任何节点升级失败时会回滚已动过的节点。
 
 外部 Snell 可继续独立使用。外部或早期版本的节点请用原工具管理。
 
@@ -42,7 +42,7 @@ curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/down
 
 已在 Ubuntu Server 24.04 amd64 的临时测试机验证。适用于使用 systemd 247+ 的 Linux，支持 amd64、arm64、386 和 armv7。请使用 root 账户，准备好 Python 3.8+、curl 和 ss（iproute2）。Hysteria2 另需 OpenSSL，客户端来源限制和端口跳跃还需 nftables。缺少依赖时请使用系统包管理器安装。
 
-[下载 v2.2.17 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.17)。管理包包含脚本、资源清单、文档和测试。在线安装会从本仓库获取对应架构的核心。离线部署见下方说明。
+[下载 v2.2.18 管理包及校验文件](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/v2.2.18)。管理包包含脚本、资源清单、文档和测试。在线安装会从本仓库获取对应架构的核心。离线部署见下方说明。
 
 主菜单会用边框单独显示协议状态。在支持颜色的终端中，运行中的状态文字为绿色。设置 NO_COLOR 可关闭颜色。
 
@@ -68,6 +68,7 @@ rkit
 | 6 删除已部署节点 | — | 选择托管节点，取消开机启动并删除配置，保留备份 |
 | 7 防火墙管理 | — | 查询 UFW 规则，添加 TCP/UDP 放行，按编号删除放行规则；选项 4 查看端口现状，显示本机监听和其他防火墙规则 |
 | 8 卸载本脚本服务并删除所有节点 | — | 两次确认后删除所有 Rkit 节点及快捷命令，保留备份和外部服务 |
+| 9 更新 sing-box 核心 | — | 检查所有已部署节点的配置，确认后统一升级 |
 | 0 退出 | — | 退出菜单，已运行的服务保持运行 |
 
 每个协议可托管一个节点。请选择互不冲突的端口，脚本也会检查已停止节点的预留端口和 HY2 跳跃范围。
@@ -82,14 +83,18 @@ BBR 作用于整台 VPS 的 TCP 默认设置，速度变化取决于网络条件
 
 ### 节点管理
 
-| 选项 | 操作 | 选项 | 操作 |
-| --- | --- | --- | --- |
-| 1 | 安装 | 6 | 备份当前节点 |
-| 2 | 查看节点配置 | 7 | 从备份恢复 |
-| 3 | 修改端口、认证信息、来源 IP 限制或协议设置 | 8 | 取消开机启动并删除当前节点配置，保留备份 |
-| 4 | 更新固定核心或切换 Snell 版本 | 9 | 配置 HY2 端口跳跃（仅 HY2） |
-| 5 | 启停、重启、查看状态和日志 | 9 或 10 | 同步节点网络规则（HY2 为 10） |
-| 0 | 返回 | | |
+| 选项 | 操作 |
+| --- | --- |
+| 1 | 安装 |
+| 2 | 查看节点配置 |
+| 3 | 修改配置 |
+| 4 | 服务与日志 |
+| 5 | 备份 |
+| 6 | 恢复 |
+| 7 | 删除节点配置 |
+| 8 | 设置 UDP 跳跃端口（HY2）或同步节点网络规则（Snell / REALITY） |
+| 9 | 同步节点网络规则（HY2）或切换 Snell 协议版本（Snell） |
+| 0 | 返回 |
 
 ### 导出到客户端
 
@@ -126,7 +131,7 @@ HY2 使用自动拥塞控制。导出的证书指纹与服务器证书匹配。
 
 ## 发布资源与离线使用
 
-[最新版脚本](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest)与[固定核心资源](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1)都在本仓库。固定核心发布需要保留，安装程序会校验四种架构核心归档的 SHA-256。已部署节点可在协议子菜单中选择「内核更新/切换」，更新失败时恢复原核心。旧版核心归档用于现有安装和回滚。
+[最新版脚本](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest)与[固定核心资源](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/tag/sing-box-1.14.13-rkit.1)都在本仓库。固定核心发布需要保留，安装程序会校验四种架构核心归档的 SHA-256。已部署节点通过主菜单 **9 更新 sing-box 核心** 统一检查和升级。旧版核心归档用于现有安装和回滚。
 
 离线部署时，将安装脚本和对应架构的核心归档复制到 VPS，在已安装系统工具的前提下执行：
 

@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "核心更新至 sing-box 1.14.13-rkit.1。四架构可离线构建，旧节点可单独升级，失败时保留或恢复原核心。部署文件和构建源码由本仓库发布。" \
+              --notes "主菜单统一更新 sing-box 核心。升级前逐节点检查配置，遇到不兼容时提示对应节点和可识别的字段。升级失败时恢复受影响的节点。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

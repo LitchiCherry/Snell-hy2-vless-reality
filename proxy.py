@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.17"
+VERSION = "2.2.18"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -1171,7 +1171,7 @@ def sync_firewall(p,m=None):
         if targets:
             print("已检查防火墙 "+" / ".join(" ".join(t) for t in targets)+"。")
             if targets[0][0] in ("nft","iptables","ip6tables"):
-                print("原生规则仅在运行时生效，保留前置限制。请检查前置拒绝规则，重启后可用选项 11 重新同步。")
+                print("原生规则仅在运行时生效，保留前置限制。请检查前置拒绝规则，重启后可在协议菜单重新同步。")
         else:print("未识别到活动的本机过滤规则，未启用防火墙。")
 
 def network_notice(p,m):
@@ -1233,13 +1233,13 @@ def new_install(p):
             raise
     print("安装完成，服务运行中，已启用开机启动。")
     if p=="hy2":
-        print("可在 HY2 菜单选 9 修改 UDP 跳跃端口。")
+        print("可在 HY2 菜单选 8 修改 UDP 跳跃端口。")
     network_notice(p,m)
     export_nodes([(p,m)])
 
 def require_upgrade(p):
     if read_meta(p).get("core_version") not in (CORE_VERSION,PREVIOUS_CORE["core_version"]) or unitpath(p).read_text()!=service_text(p):
-        raise Failure("请先用选项 4 升级当前节点的核心及服务隔离设置。")
+        raise Failure("请先在主菜单中检查「更新 sing-box 核心」。")
 
 
 def modify(p):
@@ -1284,38 +1284,135 @@ def modify(p):
         restore_snapshot(p,b,was,core_version=old["core_version"]);raise
     if old["port"]!=m["port"]:network_notice(p,m)
     print("配置已保存。需要更新客户端时，请选查看节点配置。")
-def update(p):
-    if not owned(p): raise Failure("只允许更新本脚本管理的节点。")
-    for item in (meta(p),unitpath(p),binary(p)):
-        trusted_path(item)
-    m=read_meta(p);v=version_select(p) if p=="snell" else m["version"]
-    previous_version=m["core_version"]
-    m.setdefault("clients",[])
-    if p=="hy2" and m.get("hop") and "service-helper.py" not in unitpath(p).read_text():
-        raise Failure("旧版 HY2 跳跃表无法自动确认归属，请先核对并用旧版关闭跳跃。")
-    if m.get("clients"):need("nft")
-    if not confirm(f"只将 {PROTO[p]} 切换至 sing-box {CORE_VERSION}（协议 {v}）？"):return
-    with tempfile.TemporaryDirectory() as t:
-        tb=Path(t)/BINNAME[p];stage_binary(p,CORE_VERSION,tb)
-        if previous_version != CORE_VERSION:
-            previous_binary=Path(t)/"previous"
-            stage_binary(p,previous_version,previous_binary)
-            if sha(previous_binary)!=sha(binary(p)):
-                raise Failure("运行中的旧核心与固定资源不一致，未升级。")
-        b=save_snapshot(p,m["clients"]);was=is_active(service(p))
+def check_upgrade_config(candidate, path):
+    result = run([candidate, "check", "-c", path], check=False)
+    if not result.returncode:
+        return
+    # Decoder diagnostics can include credentials. Only surface a field identifier.
+    field = re.search(
+        r"""(?:unknown field|missing required field) ["']([a-zA-Z_][a-zA-Z_0-9]*)["']""",
+        result.stderr,
+    )
+    hint = f"请检查字段 {field[1]}。" if field else "请核对新核心要求的字段和取值。"
+    raise Failure(f"新核心无法读取 {path.name}。{hint}")
+
+
+def switch_snell_version():
+    p = "snell"
+    if not owned(p):
+        raise Failure("没有已部署的 Rkit Snell 节点。")
+    require_upgrade(p)
+    state = read_meta(p)
+    version = version_select(p)
+    if version == state["version"]:
+        return False
+    if not confirm(f"切换 Snell 协议至 V{version}？"):
+        return False
+    core = state["core_version"]
+    state["version"] = version
+    if version != "6":
+        state["mode"] = "default"
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory) / "config.json"
+        write(config, config_text(p, state, cfgdir(p)))
+        verify_config(p, binary(p), config)
+        snapshot = save_snapshot(p)
+        running = is_active(service(p))
         try:
-            if was:run(["systemctl","stop",service(p)])
-            m["version"]=v;m["core_version"]=CORE_VERSION
-            if p=="snell" and v!="6":m["mode"]="default"
-            write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
-            verify_config(p,tb,conf(p))
-            copy(tb,binary(p),0o755)
-            install_unit(p)
-            if was:start_check(p)
-            else:network_hook(p,False)
-        except Exception:
-            restore_snapshot(p,b,was,core_version=previous_version);raise
-    print("仅此协议更新完成，原配置已备份。")
+            if running:
+                run(["systemctl", "stop", service(p)])
+            write(meta(p), jd(state))
+            copy(config, conf(p))
+            if running:
+                start_check(p)
+        except (Exception, KeyboardInterrupt):
+            restore_snapshot(p, snapshot, running, core_version=core)
+            raise
+    print("Snell 协议版本已切换，请重新查看客户端配置。")
+
+
+def update_core():
+    protocols = [p for p in PROTO if meta(p).exists()]
+    if not protocols:
+        print("没有已部署的 Rkit 节点。")
+        return
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        candidate = work / "sing-box"
+        stage_binary(protocols[0], CORE_VERSION, candidate)
+        previous = {CORE_VERSION: candidate}
+        pending = []
+        blocked = []
+        for p in protocols:
+            try:
+                for file in (meta(p), conf(p), unitpath(p), binary(p)):
+                    trusted_path(file)
+                if not owned(p) or unitpath(p).read_text() != service_text(p):
+                    raise Failure("请先用兼容的 Rkit 版本整理节点服务配置。")
+                state = read_meta(p)
+                version = state["core_version"]
+                check_upgrade_config(candidate, conf(p))
+                rendered = work / f"{p}-generated.json"
+                write(rendered, config_text(p, state, cfgdir(p)))
+                check_upgrade_config(candidate, rendered)
+                if version not in previous:
+                    old = work / f"old-{p}"
+                    stage_binary(p, version, old)
+                    previous[version] = old
+                if sha(previous[version]) != sha(binary(p)):
+                    raise Failure("现有核心文件与固定资源不一致。")
+                print(f"{PROTO[p]}：配置通过（{version} → {CORE_VERSION}）。")
+                if version != CORE_VERSION:
+                    pending.append((p, meta(p).read_bytes(), state, is_active(service(p))))
+            except (Failure, OSError, KeyError, ValueError, TypeError) as error:
+                blocked.append(p)
+                if isinstance(error, KeyError):
+                    field = str(error.args[0])
+                    detail = f"缺少字段 {field}。" if re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", field) else "缺少必要字段。"
+                elif isinstance(error, Failure):
+                    detail = str(error)
+                else:
+                    detail = "请检查配置文件、文件权限和字段取值。"
+                print(f"{PROTO[p]}：{detail} 请在对应协议的「修改配置」中修正后重试。")
+        if blocked:
+            print("兼容性检查未通过，本次未更新任何核心。")
+            return
+        if not pending:
+            print("已部署节点均使用当前核心。")
+            return
+        active = "、".join(PROTO[p] for p, _, _, running in pending if running)
+        notice = f"运行中的 {active} 将依次重启。" if active else ""
+        if not confirm(f"升级所有待更新的节点到 sing-box {CORE_VERSION}？{notice}"):
+            return
+        for p, original, state, running in pending:
+            save_snapshot(p)
+        changed = []
+        try:
+            for p, original, state, running in pending:
+                changed.append((p, original, state, running))
+                if running:
+                    run(["systemctl", "stop", service(p)])
+                copy(candidate, binary(p), 0o755)
+                write(meta(p), jd(dict(state, core_version=CORE_VERSION)))
+                if running:
+                    start_check(p)
+        except (Exception, KeyboardInterrupt) as error:
+            failures = []
+            for p, original, state, running in reversed(changed):
+                try:
+                    if running:
+                        run(["systemctl", "stop", service(p)])
+                    copy(previous[state["core_version"]], binary(p), 0o755)
+                    write(meta(p), original)
+                    if running:
+                        start_check(p)
+                except Exception:
+                    failures.append(PROTO[p])
+            if failures:
+                raise Failure("核心升级失败，以下节点回滚未完成：" + "、".join(failures)) from error
+            raise Failure(f"{PROTO[changed[-1][0]]} 核心升级失败，已恢复所有受影响节点。") from error
+        print(f"核心已更新至 sing-box {CORE_VERSION}。")
+
 
 def snell_version(m):
     v=str(m["version"]).split(".")[0]
@@ -1796,12 +1893,15 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         menu_screen(PROTO[p])
-        print("1 安装\n2 查看节点配置\n3 修改配置\n4 内核更新/切换\n5 服务与日志\n6 备份\n7 恢复\n8 删除节点配置")
+        print("1 安装\n2 查看节点配置\n3 修改配置\n4 服务与日志\n5 备份\n6 恢复\n7 删除节点配置")
         if p=="hy2":
-            print("9 设置 UDP 跳跃端口")
-        sync_option = "10" if p=="hy2" else "9"
-        print(f"{sync_option} 同步节点网络规则\n0 返回上一级")
-        k=menu_choice(range(int(sync_option)+1))
+            print("8 设置 UDP 跳跃端口")
+        sync_option = "9" if p=="hy2" else "8"
+        print(f"{sync_option} 同步节点网络规则")
+        if p=="snell":
+            print("9 切换 Snell 协议版本")
+        print("0 返回上一级")
+        k=menu_choice(range(9 if p=="reality" else 10))
         try:
             if k=="1":
                 if new_install(p) is False:continue
@@ -1811,22 +1911,22 @@ def menu_protocol(p):
             elif k=="3":
                 if modify(p) is False:continue
             elif k=="4":
-                update(p)
-            elif k=="5":
                 action(p)
                 continue
-            elif k=="6":print("备份："+str(save_snapshot(p)))
-            elif k=="7":
+            elif k=="5":print("备份："+str(save_snapshot(p)))
+            elif k=="6":
                 if restore_menu(p) is False:continue
-            elif k=="8":
+            elif k=="7":
                 if uninstall(p) is False:continue
-            elif k=="9" and p=="hy2":
+            elif k=="8" and p=="hy2":
                 if set_hopping() is False:continue
             elif k==sync_option:
                 if not owned(p):raise Failure("只同步本脚本管理的节点。")
                 require_upgrade(p)
                 network_hook(p,is_active(service(p)))
                 network_notice(p,read_meta(p))
+            elif k=="9" and p=="snell":
+                if switch_snell_version() is False:continue
             elif k=="0":return
         except Cancelled:
             continue
@@ -2064,18 +2164,22 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice("012345678")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 卸载本脚本服务并删除所有节点\n9 更新 sing-box 核心\n0 退出")
+            k=menu_choice("0123456789")
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
             elif k=="5":bbr_menu()
             elif k=="7":firewall_menu()
-            elif k in ("4","6","8"):
+            elif k in ("4","6","8","9"):
                 try:
                     if k=="4":
                         if export_menu():return
                     elif k=="6":cleanup_menu()
+                    elif k=="9":
+                        menu_screen("更新 sing-box 核心")
+                        update_core()
+                        menu_result()
                     elif uninstall_rkit():return
                 except Cancelled:
                     continue

@@ -31,20 +31,19 @@ def check_core_upgrade(protocol, unit):
             raise m.Failure("injected new core startup failure")
         return start(proto)
 
-    with patch.object(m, "prompt", return_value="2"):
-        with patch.object(m, "start_check", side_effect=fail_new_start):
-            try:
-                m.update(protocol)
-            except m.Failure as error:
-                assert str(error) == "injected new core startup failure"
-            else:
-                raise AssertionError("failed upgrade did not raise")
-        assert m.read_meta(protocol)["core_version"] == old
-        assert m.sha(m.binary(protocol)) == previous_digest
-        assert m.is_active(unit)
-        m.update(protocol)
-        assert m.read_meta(protocol)["core_version"] == m.CORE_VERSION
-        assert m.is_active(unit)
+    with patch.object(m, "start_check", side_effect=fail_new_start):
+        try:
+            m.update_core()
+        except m.Failure as error:
+            assert "已恢复所有受影响节点" in str(error)
+        else:
+            raise AssertionError("failed upgrade did not raise")
+    assert m.read_meta(protocol)["core_version"] == old
+    assert m.sha(m.binary(protocol)) == previous_digest
+    assert m.is_active(unit)
+    m.update_core()
+    assert m.read_meta(protocol)["core_version"] == m.CORE_VERSION
+    assert m.is_active(unit)
     print("PASS: failed upgrade restored old core and service, then successful upgrade")
 
 if __name__ == "__main__":
