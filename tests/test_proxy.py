@@ -551,6 +551,35 @@ class Regression(unittest.TestCase):
         with self.assertRaises(m.Failure):
             m.parse_ad_subscription("https://example.org/ad.js")
 
+    def test_ad_records_group_by_domain_and_protocol(self):
+        def entry(domain, stamp):
+            return m.jd({"MESSAGE": m.AD_RECORD_PREFIX + json.dumps([domain, "supplied"]),
+                         "__REALTIME_TIMESTAMP": str(stamp)})
+        def journal(args, **kwargs):
+            unit = args[args.index("-u") + 1]
+            chunks = {
+                m.service("hy2"): [entry("ads.example", 1000000), entry("ads.example", 3000000)],
+                m.service("snell"): [entry("ads.example", 2000000)],
+                m.service("reality"): [],
+            }
+            return SimpleNamespace(returncode=0, stdout="\n".join(chunk.strip().replace("\n", "") for chunk in chunks[unit]))
+        with patch.object(m, "run", side_effect=journal), patch("builtins.print") as output:
+            m.show_ad_records({"record": True, "enabled": True})
+        rows = [call.args[0] for call in output.call_args_list if call.args[0].startswith("ads.example")]
+        self.assertEqual(len(rows), 2)
+        self.assertRegex(rows[0], r"ads.example\s+Hysteria2\s+2\b")
+        self.assertRegex(rows[1], r"ads.example\s+Snell\s+1\b")
+
+    def test_ad_log_ignores_other_reject_actions(self):
+        pending = {}
+        self.assertIsNone(m.consume_ad_log(
+            "INFO[0000] [12 1ms] inbound/hysteria2[hy2-in]: inbound connection to ads.example:443", pending))
+        self.assertIsNone(m.consume_ad_log(
+            "DEBUG[0000] [12 2ms] router: match[0] ip_is_private=true => reject", pending))
+        self.assertEqual(m.consume_ad_log(
+            "DEBUG[0000] [12 2ms] router: match[4] rule_set=rkit-ad-block => reject", pending),
+            ("ads.example", "supplied"))
+
     def test_ads_timer_does_not_download_when_disabled_or_not_due(self):
         for state in (False, True):
             with patch.object(m, "load_ads_policy", return_value={

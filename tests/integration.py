@@ -70,11 +70,12 @@ def via_socks_udp(local):
 
 
 def launch(d,label,data,prefix=()):
-    data = dict(data, log={"level": "info", "disabled": False})
+    level = "debug" if data.get("log", {}).get("level") == "debug" else "info"
+    data = dict(data, log={"level": level, "disabled": False})
     f=d/(label+".json");f.write_text(m.jd(data))
     log=d/(label+".log")
     with log.open("wb") as w:
-        p=subprocess.Popen([*prefix,str(core),"run","-c",str(f)],stdout=w,stderr=w)
+        p=subprocess.Popen([*prefix,str(core),"--disable-color","run","-c",str(f)],stdout=w,stderr=w)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline and p.poll() is None:
         if "sing-box started" in log.read_text():
@@ -119,7 +120,7 @@ def main():
             inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo.server_port],"action":"route","outbound":"direct"})
             if proto=="snell":
                 inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"network":"udp","action":"route","outbound":"direct"})
-            m.apply_ad_rules(inbound, {"enabled": True, "sources": {"fixture": ["ads.example"]}})
+            m.apply_ad_rules(inbound, {"enabled": True, "record": True, "sources": {"fixture": ["ads.example"]}})
             outbound={"server":"127.0.0.1","server_port":x["port"],"tag":"proxy"}
             if proto=="snell":
                 v=int(x["version"]);outbound.update(type="snell",version=4 if v==5 else v,psk=x["password"])
@@ -143,6 +144,10 @@ def main():
                     print(f"PASS: {p} blocked an ad by sniffed HTTP Host")
                 else:
                     raise AssertionError(f"{p} accepted the advertising host")
+                pending = {}
+                records = [m.consume_ad_log(line, pending) for line in (d/(p+"-server.log")).read_text().splitlines()]
+                assert [event for event in records if event] == [("ads.example", "sniffed")], (p, records)
+                print(f"PASS: {p} recorded only the actual ad rejection")
             via_socks_udp(mp["snell"]["local"])
             print("PASS: Snell V5 server forwarded UDP over its TCP transport")
             if "--hopping" in sys.argv:
@@ -278,7 +283,7 @@ def test_egress_policy(d):
         policy = {"local": m.parse_egress_rules(f"DOMAIN,{apple}\nDOMAIN,{v4_only}"), "sources": {}}
         hy_port = port(socket.SOCK_DGRAM)
         cfg = m.hy2_config({"port": hy_port, "listen": "127.0.0.1", "password": "fixture"}, d, policy)
-        m.apply_ad_rules(cfg, {"enabled": True, "sources": {
+        m.apply_ad_rules(cfg, {"enabled": True, "record": True, "sources": {
             "fixture": ["ads.example", "+.tracking.example"]}}, policy)
         cfg["dns"]["servers"] = [{"type": "udp", "tag": "system", "server": "127.0.0.1", "server_port": dns.server_address[1]}]
         server = launch(d, "egress-server", cfg)
@@ -314,6 +319,12 @@ def test_egress_policy(d):
             assert request("cdn.tracking.example").returncode, "Proxy accepted a listed advertising suffix"
             assert hidden_ad.returncode, "The HTTP Host in an IP request bypassed blocking"
             assert request(ipv4).stdout == "IPv4", "The shared IPv4 address was blocked"
+            pending = {}
+            recorded = {m.consume_ad_log(line, pending)
+                        for line in (d/"egress-server.log").read_text().splitlines()}
+            assert ("ads.example", "supplied") in recorded
+            assert ("ads.example", "sniffed") in recorded
+            assert ("cdn.tracking.example", "supplied") in recorded
         except Exception:
             for name in ("egress-server", "egress-client"):
                 print((d/(name+".log")).read_text(), file=sys.stderr)

@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.28"
+VERSION = "2.2.29"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 MANAGER_HEADER = b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
@@ -798,7 +798,9 @@ def apply_node_policy(path, policy, label, *, automatic=False, before_apply=None
                 if egress_policy_path().exists() or json.loads(old) != legacy_egress_config(current):
                     raise Failure(f"{PROTO[protocol]} 存在手动修改的核心配置，请先核对后再应用 {label}。")
             desired = config_text(protocol, state, cfgdir(protocol), **config_options)
-            if json.loads(old) == json.loads(desired):
+            previous_unit = unitpath(protocol).read_text()
+            desired_unit = service_text(protocol, recording=ad_recording(json.loads(desired)))
+            if json.loads(old) == json.loads(desired) and previous_unit == desired_unit:
                 continue
             candidate = Path(directory) / (protocol + ".json")
             write(candidate, desired)
@@ -806,24 +808,30 @@ def apply_node_policy(path, policy, label, *, automatic=False, before_apply=None
                 verify_config(protocol, binary(protocol), candidate)
             except Failure as error:
                 raise Failure(f"{PROTO[protocol]} 配置校验失败，未应用 {label}。") from error
-            pending.append((protocol, old, desired, is_active(service(protocol))))
+            pending.append((protocol, old, desired, is_active(service(protocol)), previous_unit, desired_unit))
         if not automatic and not confirm(f"保存{label}设置" + ("，并依次重启配置有变化的运行中节点" if any(item[3] for item in pending) else "") + "？"):
             return False
         if before_apply is not None:
             before_apply()
         changed = []
         try:
-            for protocol, old, desired, active in pending:
-                changed.append((protocol, old, active))
+            for protocol, old, desired, active, previous_unit, desired_unit in pending:
+                changed.append((protocol, old, active, previous_unit, desired_unit))
                 write(conf(protocol), desired)
+                if previous_unit != desired_unit:
+                    write(unitpath(protocol), desired_unit, 0o644)
+                    run(["systemctl", "daemon-reload"])
                 if active:
                     start_check(protocol)
             write(path, jd(policy))
         except (Exception, KeyboardInterrupt) as error:
             rollback_failed = []
-            for protocol, old, active in reversed(changed):
+            for protocol, old, active, previous_unit, desired_unit in reversed(changed):
                 try:
                     write(conf(protocol), old)
+                    if previous_unit != desired_unit:
+                        write(unitpath(protocol), previous_unit, 0o644)
+                        run(["systemctl", "daemon-reload"])
                     if active:
                         start_check(protocol)
                 except Exception:
@@ -915,11 +923,17 @@ def apply_ad_rules(config, policy, egress_policy=None):
         guard = {"type": "logical", "mode": "and", "action": "reject", "rules": [
             {"ip_cidr": ["::/0"]}, {"ip_cidr": allowed_ipv6, "invert": True},
         ]}
+    deny = dict(block, action="reject")
+    if policy.get("record"):
+        config["log"]["level"] = "debug"
+        config["route"].setdefault("rule_set", []).append(
+            {"type": "inline", "tag": AD_RULE_TAG, "rules": [block]})
+        deny = {"rule_set": AD_RULE_TAG, "action": "reject"}
     rules[insert:insert] = [
         guard,
         {"ip_cidr": ["0.0.0.0/0", "::/0"], "action": "sniff",
          "sniffer": ["http", "tls", "quic"], "timeout": "300ms"},
-        dict(block, action="reject"),
+        deny,
     ]
     return config
 
@@ -984,6 +998,98 @@ def refresh_ads_if_due():
         apply_node_policy(ads_policy_path(), updated, "广告域名拦截", automatic=True, ads_policy=updated)
 
 
+AD_RECORD_PREFIX = "RkitAdBlock "
+AD_RULE_TAG = "rkit-ad-block"
+
+
+def ad_recording(config):
+    return any(item.get("tag") == AD_RULE_TAG for item in config["route"].get("rule_set", []))
+
+
+def consume_ad_log(line, pending):
+    match = re.match(r"^(?:INFO|DEBUG)\[\d+\] \[(\d+) [^\]]+\] (.+)$", line)
+    if not match:
+        return None
+    token, message = match.groups()
+    inbound = re.search(r"^inbound/[^:]+: .*?inbound (?:packet )?connection to ([^: ]+):\d+$", message)
+    sniffed = re.search(r"^router: sniffed (?:packet )?protocol: [^,]+, domain: ([^, ]+)", message)
+    if inbound or sniffed:
+        domain = (sniffed or inbound)[1].lower().rstrip(".")
+        if not re.fullmatch(r"[a-z0-9.-]{1,253}", domain) or "." not in domain or not any(c.isalpha() for c in domain):
+            return None
+        if sniffed and token in pending:
+            return None  # The supplied domain is preferred.
+        pending[token] = (domain, "sniffed" if sniffed else "supplied")
+        if len(pending) > 4096:
+            pending.pop(next(iter(pending)))
+        return None
+    if re.fullmatch(rf"router: match\[\d+\] rule_set={AD_RULE_TAG} => reject", message):
+        return pending.pop(token, None)
+    if message.startswith("outbound/"):
+        pending.pop(token, None)
+    return None
+
+
+def serve_with_ad_records(protocol, config_path):
+    pending = {}
+    command = [binary(protocol), "--disable-color", "run", "-c", config_path]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, errors="replace", bufsize=1) as core:
+        for line in core.stdout:
+            record = consume_ad_log(line.rstrip(), pending)
+            if record:
+                domain, source = record
+                print(AD_RECORD_PREFIX + json.dumps([domain, source], separators=(",", ":")), flush=True)
+            elif re.match(r"^(?:WARN|ERROR|FATAL|PANIC)\[", line):
+                print(line.rstrip(), file=sys.stderr, flush=True)
+        return core.wait()
+
+
+def show_ad_records(policy):
+    if not policy.get("record"):
+        print("广告拦截记录未开启。")
+        return
+    if not policy["enabled"]:
+        print("广告拦截已关闭。这里只显示过去一小时内的命中。")
+    summary = {}
+    truncated = False
+    for protocol in PROTO:
+        result = run(["journalctl", "-u", service(protocol), "--since", "1 hour ago",
+                      "--grep", "^" + AD_RECORD_PREFIX, "-n", "10001", "-o", "json",
+                      "--no-pager", "-q"], check=False)
+        if result.returncode and (result.returncode != 1 or result.stderr.strip()):
+            raise Failure(f"无法读取 {PROTO[protocol]} 的拦截记录。")
+        lines = result.stdout.splitlines()
+        truncated |= len(lines) > 10000
+        for line in lines[-10000:]:
+            try:
+                event = json.loads(line)
+                domain, source = json.loads(event["MESSAGE"][len(AD_RECORD_PREFIX):])
+                stamp = int(event["__REALTIME_TIMESTAMP"])
+                if source not in ("supplied", "sniffed") or not re.fullmatch(r"[a-z0-9.-]{1,253}", domain):
+                    continue
+            except (ValueError, KeyError, TypeError):
+                continue
+            key = (domain, protocol)
+            count, last, last_source = summary.get(key, (0, 0, ""))
+            summary[key] = (count + 1, stamp, source) if stamp >= last else (count + 1, last, last_source)
+    if not summary:
+        print("过去一小时暂无广告域名命中记录。")
+        return
+    print("最近 1 小时 · 按最近命中排序")
+    ordered = sorted(summary.items(), key=lambda item: item[1][1], reverse=True)
+    width = max(4, max(len(domain) for (domain, _), _ in ordered[:50]))
+    print("域名" + " " * (width - 4) + "  协议" + " " * 19 + "  次数  最近命中  最近识别方式")
+    for (domain, protocol), (count, stamp, source) in ordered[:50]:
+        time_label = time.strftime("%H:%M:%S", time.localtime(stamp / 1000000))
+        method = "客户端提供" if source == "supplied" else "IP 嗅探"
+        print(f"{domain:<{width}}  {PROTO[protocol]:<23}  {count:>4}  {time_label}  {method}")
+    if truncated:
+        print("某协议记录超过读取上限，计数只包含最近 10000 次。")
+    if len(ordered) > 50:
+        print(f"已显示最近的 50 项，共 {len(ordered)} 项域名和协议组合。")
+
+
 def ads_menu():
     while True:
         menu_screen("广告域名拦截")
@@ -996,12 +1102,18 @@ def ads_menu():
         if policy["updated"]:
             print("最近更新：" + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(policy["updated"])))
         print("仅针对 Rkit 节点转发的流量。")
+        print("拦截记录：" + ("已开启" if policy.get("record") else "已关闭"))
         toggle = "关闭" if policy["enabled"] else "开启"
-        print(f"1 {toggle}拦截\n2 添加订阅\n3 查看或删除订阅\n4 设置更新频率\n5 立即更新\n0 返回上一级")
-        choice = menu_choice("012345")
+        print(f"1 {toggle}拦截\n2 添加订阅\n3 查看或删除订阅\n4 设置更新频率\n5 立即更新\n6 查看拦截记录\n7 开启或关闭记录\n0 返回上一级")
+        choice = menu_choice("01234567")
         if choice == "0":
             return
         try:
+            if choice == "6":
+                menu_screen("广告域名拦截记录")
+                show_ad_records(policy)
+                menu_result()
+                continue
             if choice == "1":
                 policy["enabled"] = not policy["enabled"]
                 if policy["enabled"]:
@@ -1034,6 +1146,10 @@ def ads_menu():
                         raise ValueError("请输入 1–168 小时。")
                     return hours
                 policy["hours"] = input_value("更新间隔（小时）", valid_hours, policy["hours"])
+            elif choice == "7":
+                if not policy["enabled"] and not policy.get("record"):
+                    raise Failure("请先开启广告域名拦截。")
+                policy["record"] = not policy.get("record", False)
             else:
                 if not policy["sources"]:
                     raise Failure("请先添加订阅。")
@@ -1218,8 +1334,13 @@ def fingerprint(p):
     if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}",v): raise Failure("无法读取证书指纹")
     return v
 
-def service_text(p):
+def service_text(p, *, recording=False):
     helper = f"/usr/bin/python3 -I {cfgdir(p)}/service-helper.py"
+    runner = f"{binary(p)} run -c %d/config.json"
+    credential = ""
+    if recording:
+        credential = f"LoadCredential=runner.py:{cfgdir(p)}/service-helper.py\n"
+        runner = f"/usr/bin/python3 -I %d/runner.py --serve-ad-records {p} %d/config.json"
     return f"""[Unit]
 Description=Rkit {PROTO[p]}
 After=network-online.target nftables.service ufw.service firewalld.service
@@ -1229,7 +1350,7 @@ Type=simple
 DynamicUser=yes
 User=rkit-{p}
 LoadCredential=config.json:{conf(p)}
-UMask=0077
+{credential}UMask=0077
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
@@ -1246,7 +1367,7 @@ LimitNOFILE=65536
 Restart=on-failure
 RestartSec=5
 ExecStartPre=+{helper} --network-up {p}
-ExecStart={binary(p)} run -c %d/config.json
+ExecStart={runner}
 ExecStopPost=+{helper} --network-down {p}
 [Install]
 WantedBy=multi-user.target
@@ -1258,8 +1379,13 @@ def install_unit(p):
     for directory in (BIN, bindir(p)):
         directory.chmod(0o711)
     copy(Path(__file__).resolve(), cfgdir(p)/"service-helper.py")
-    write(unitpath(p), service_text(p), 0o644)
+    recording = ad_recording(json.loads(conf(p).read_text()))
+    write(unitpath(p), service_text(p, recording=recording), 0o644)
     run(["systemctl", "daemon-reload"])
+
+
+def managed_unit_matches(p):
+    return unitpath(p).read_text() in (service_text(p), service_text(p, recording=True))
 
 
 def refresh_service_helpers():
@@ -1267,7 +1393,7 @@ def refresh_service_helpers():
     source = Path(__file__).resolve()
     data = source.read_bytes()
     for protocol in PROTO:
-        if not owned(protocol) or unitpath(protocol).read_text() != service_text(protocol):
+        if not owned(protocol) or not managed_unit_matches(protocol):
             continue
         helper = cfgdir(protocol)/"service-helper.py"
         trusted_path(helper)
@@ -1877,7 +2003,7 @@ def new_install(p):
     export_nodes([(p,m)])
 
 def require_upgrade(p):
-    if read_meta(p).get("core_version") not in (CORE_VERSION,PREVIOUS_CORE["core_version"]) or unitpath(p).read_text()!=service_text(p):
+    if read_meta(p).get("core_version") not in (CORE_VERSION,PREVIOUS_CORE["core_version"]) or not managed_unit_matches(p):
         raise Failure("请先在主菜单的「sing-box 核心管理」中检查更新。")
 
 
@@ -1986,7 +2112,7 @@ def update_core():
             try:
                 for file in (meta(p), conf(p), unitpath(p), binary(p)):
                     trusted_path(file)
-                if not owned(p) or unitpath(p).read_text() != service_text(p):
+                if not owned(p) or not managed_unit_matches(p):
                     raise Failure("请先用兼容的 Rkit 版本整理节点服务配置。")
                 state = read_meta(p)
                 version = state["core_version"]
@@ -2938,7 +3064,13 @@ def main():
     mode.add_argument("--network-down",choices=PROTO)
     mode.add_argument("--test-ipv6-egress", action="store_true")
     mode.add_argument("--refresh-ads", action="store_true")
+    mode.add_argument("--serve-ad-records", nargs=2, metavar=("PROTOCOL", "CONFIG"), help=argparse.SUPPRESS)
     a=parser.parse_args();os.umask(0o077)
+    if a.serve_ad_records:
+        protocol, config_path = a.serve_ad_records
+        if protocol not in PROTO:
+            raise Failure("未知的节点协议。")
+        sys.exit(serve_with_ad_records(protocol, config_path))
     root_required()
     if a.test_ipv6_egress:
         test_ipv6_egress()

@@ -65,7 +65,7 @@ def check_egress_migration(protocol, unit):
     print("PASS: existing HY2 service applied the egress policy and restarted with it")
 
 def check_ad_scheduler(protocol, unit):
-    policy = {"enabled": True, "hours": 1, "updated": 0,
+    policy = {"enabled": True, "record": True, "hours": 1, "updated": 0,
               "sources": {"https://example.org/ads": ["ads.example"]}}
     try:
         m.ensure_ads_timer()
@@ -73,6 +73,7 @@ def check_ad_scheduler(protocol, unit):
         assert m.run(["systemctl", "is-enabled", m.ADS_TIMER]).stdout.strip() == "enabled"
         m.apply_node_policy(m.ads_policy_path(), policy, "test", ads_policy=policy)
         assert "ads.example" in m.conf(protocol).read_text()
+        assert "--serve-ad-records" in m.unitpath(protocol).read_text()
         with patch.object(m, "download_rule_text", return_value="another-ad.example"):
             m.refresh_ads_if_due()
         assert m.load_ads_policy()["updated"] > 0
@@ -81,6 +82,7 @@ def check_ad_scheduler(protocol, unit):
         policy = dict(m.load_ads_policy(), enabled=False)
         m.apply_node_policy(m.ads_policy_path(), policy, "test", ads_policy=policy)
         assert "another-ad.example" not in m.conf(protocol).read_text()
+        assert "--serve-ad-records" not in m.unitpath(protocol).read_text()
         print("PASS: enabled the ad timer and applied a due subscription update to the running service")
     finally:
         m.remove_ads_timer()
