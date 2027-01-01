@@ -2,14 +2,14 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.21](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.22](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.21/proxy.py -o proxy.py && echo '694b646457cda8cdd2ecdb61cd69924cb6459c70efc4becbd8ce38a3ad0e1ce2  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo 'b0f69f7601ad55b8428186cdc903a6fc663d6ba4acaa8efb73585b9f9daf4a5e  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -49,9 +49,18 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 6 删除已部署节点 | 选择要删除的 Rkit 节点，停止服务并取消开机启动 |
 | 7 防火墙管理 | 查看 UFW 规则、本机监听和端口现状，添加或删除 UFW 放行 |
 | 8 sing-box 核心管理 | 检查所有节点并统一更新，或清理旧核心缓存 |
-| 9 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
+| 9 IPv6 出口白名单 | 添加本地规则、导入或刷新远程规则文件 |
+| 10 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
 主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
+
+## IPv6 出口白名单
+
+在主菜单选择 **9 IPv6 出口白名单**。节点默认用 IPv4 连接目标。白名单域名只解析 IPv6，白名单里的 IPv6 地址和网段也走 IPv6。客户端如果只传了一个 IPv4 地址，域名规则无法命中。节点会拒绝未列入白名单的 IPv6 地址。
+
+例如选择 **2 添加本地规则**，输入 `DOMAIN,gspe1-ssl.ls.apple.com`。应用前检查当前网卡、IPv6 路由与源地址。应用会校验所有 Rkit 节点的配置并重启有改动的服务；失败时恢复原配置。清单和生成后的节点配置都保存在本机。更新管理脚本后，已有节点会在首次保存白名单时应用该出口策略。
+
+远程文件使用 HTTPS 直链，可选 Clash `classical`、`domain`、`ipcidr` 的文本或 `payload:` 列表格式。支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`DOMAIN-REGEX` 和 IPv6 CIDR。规则里的策略名只作为 Clash 兼容字段。菜单 **4 刷新远程规则** 会重新下载，失败时保留上次应用的规则。
 
 ## 下载与维护
 

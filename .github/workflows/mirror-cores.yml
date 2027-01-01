@@ -1,7 +1,7 @@
 name: Validate and release Rkit
 on:
   push:
-    branches: [main, rkit-security-220, rkit-2217-validation]
+    branches: [main, rkit-security-220, rkit-2217-validation, rkit-ipv6-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "主菜单第 8 项为核心管理，第 9 项为卸载，紧挨退出。清理旧核心前请逐个测试节点，之后两次输入 y 才会删除本机旧核心下载包。" \
+              --notes "新增 IPv6 出口白名单。默认 IPv4，使用 Clash 风格本地规则和 HTTPS 远程规则文件管理 IPv6 目标。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

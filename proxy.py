@@ -20,13 +20,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import unicodedata
 import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.21"
+VERSION = "2.2.22"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -573,53 +574,321 @@ def client_networks():
         return [str(n) for n in networks]
 
 
-def sb_config(inbound, m):
+def egress_policy_path():
+    return ROOT / "ipv6-egress.json"
+
+
+def load_egress_policy():
+    path = egress_policy_path()
+    if path.exists() or path.is_symlink():
+        trusted_path(path)
+        return json.loads(path.read_text())
+    return {"local": [], "sources": {}}
+
+
+def parse_egress_rules(text, behavior="classical"):
+    fields = {"DOMAIN": "domain", "DOMAIN-SUFFIX": "domain_suffix",
+              "DOMAIN-KEYWORD": "domain_keyword", "DOMAIN-REGEX": "domain_regex"}
+    rules = []
+    for lineno, line in enumerate(text.splitlines(), 1):
+        line = re.split(r"\s+#", line, maxsplit=1)[0].strip()
+        if not line or line.startswith("#") or line in ("payload:", "rules:", "---", "..."):
+            continue
+        if line.startswith("- "):
+            line = line[2:].strip()
+        if len(line) >= 2 and line[0] == line[-1] and line[0] in ("'", '"'):
+            line = line[1:-1]
+        try:
+            if behavior == "domain" or ("," not in line and behavior == "classical"):
+                try:
+                    ipaddress.ip_network(line, strict=False)
+                except ValueError:
+                    kind = "DOMAIN-SUFFIX" if line.startswith(("+.", ".")) else "DOMAIN"
+                    line = f"{kind},{line.lstrip('+.')}"
+                else:
+                    line = f"IP-CIDR,{line}"
+            if behavior == "ipcidr":
+                line = f"IP-CIDR,{line}"
+            parts = [part.strip() for part in line.split(",")]
+            kind = parts[0].upper()
+            if len(parts) < 2 or not parts[1]:
+                raise ValueError("缺少域名、IP 或网段")
+            value = parts[1]
+            modifiers = [part.lower() for part in parts[2:]]
+            if len(modifiers) > 2 or (len(modifiers) == 2 and modifiers[-1] != "no-resolve"):
+                raise ValueError("规则参数不受支持")
+            if "src" in modifiers or (kind in fields and "no-resolve" in modifiers):
+                raise ValueError("只支持目标地址规则")
+            if kind in ("IP-CIDR", "IP-CIDR6"):
+                network = ipaddress.ip_network(value, strict=False)
+                if network.version != 6:
+                    raise ValueError("IPv4 地址不能经原生 IPv6 直连，请使用域名或 IPv6 网段")
+                if network.prefixlen == 0:
+                    raise ValueError("白名单不能使用覆盖所有 IPv6 地址的 ::/0")
+                rule = {"ip_cidr": [str(network)]}
+            elif kind in fields:
+                if kind in ("DOMAIN", "DOMAIN-SUFFIX"):
+                    value = value.lower().rstrip(".").encode("idna").decode("ascii")
+                    if len(value) > 253 or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                                                for label in value.split(".")):
+                        raise ValueError("域名格式不受支持")
+                if not value or len(value) > 512 or any(ord(char) < 32 for char in value):
+                    raise ValueError("域名规则无效")
+                if kind == "DOMAIN-REGEX" and value in (".*", "^.*$", ".+"):
+                    raise ValueError("白名单不能使用匹配所有域名的表达式")
+                rule = {fields[kind]: [value]}
+            else:
+                raise ValueError(f"不支持的规则类型 {kind[:40]}")
+        except (ValueError, UnicodeError) as error:
+            raise Failure(f"第 {lineno} 行：{error}") from error
+        if rule not in rules:
+            rules.append(rule)
+        if len(rules) > 5000:
+            raise Failure("每个规则文件最多支持 5000 条不同的白名单规则。")
+    return rules
+
+
+def download_egress_rules(url, behavior):
+    need("curl")
+    parsed = urllib.parse.urlsplit(url)
+    if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+            or parsed.port not in (None, 443) or parsed.fragment):
+        raise Failure("请使用不含用户名或密码的 HTTPS 规则文件直链。")
+    host = parsed.hostname
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+", host):
+        raise Failure("规则文件主机名无效。")
+    try:
+        addresses = socket.getaddrinfo(host, 443, socket.AF_INET, socket.SOCK_STREAM)
+    except OSError as error:
+        raise Failure("无法解析规则文件的公网 IPv4 地址。") from error
+    ips = list(dict.fromkeys(answer[4][0] for answer in addresses))
+    if not ips or any(not ipaddress.ip_address(ip).is_global for ip in ips):
+        raise Failure("规则文件地址必须解析到公网 IPv4。")
+    with tempfile.TemporaryDirectory() as directory:
+        dest = Path(directory) / "rules"
+        result = run(["curl", "-q", "--noproxy", "*", "--ipv4", "--proto", "=https",
+                      "--resolve", f"{host}:443:{','.join(ips)}", "--max-time", "20",
+                      "--max-filesize", "1048576", "-fsS", "-w", "%{http_code}", "-o", dest, "--", url],
+                     check=False)
+        if result.returncode or result.stdout != "200":
+            raise Failure("远程规则下载失败，请检查 HTTPS 直链和网络。")
+        rules = parse_egress_rules(dest.read_text(encoding="utf-8-sig"), behavior)
+    if not rules:
+        raise Failure("远程规则文件没有可用条目。")
+    return rules
+
+
+def egress_matches(policy):
+    return policy["local"] + [rule for source in policy["sources"].values() for rule in source["rules"]]
+
+
+def legacy_egress_config(config):
+    config["outbounds"] = [{"type": "direct", "tag": "direct"}]
+    config["route"]["rules"] = [
+        rule for rule in config["route"]["rules"]
+        if rule.get("action") != "resolve" and rule.get("ip_cidr") != ["::/0"]
+    ]
+    index = int("source_ip_cidr" in config["route"]["rules"][0])
+    config["route"]["rules"].insert(index, {"action": "resolve"})
+    return config
+
+
+def check_ipv6_egress():
+    need("ip")
+    result = run(["ip", "-6", "-j", "route", "get", "2606:4700:4700::1111"], check=False)
+    routes = json.loads(result.stdout or "[]")
+    if not routes or result.returncode:
+        raise Failure("当前没有可用 IPv6 出站路由，白名单未应用。")
+    route = routes[0]
+    device = route.get("dev", "")
+    flag = Path("/proc/sys/net/ipv6/conf") / device / "disable_ipv6"
+    address = route.get("prefsrc") or route.get("src")
+    if not device or not flag.is_file() or flag.read_text().strip() != "0" or not address:
+        raise Failure("实际出站网卡未启用 IPv6，或没有可用的 IPv6 源地址。")
+    if not ipaddress.IPv6Address(address).is_global:
+        raise Failure("IPv6 出站网卡没有公网源地址。")
+    print(f"当前 IPv6 出站网卡 {device}，源地址 {address}。")
+
+
+def apply_egress_policy(policy):
+    if egress_matches(policy):
+        check_ipv6_egress()
+    path = egress_policy_path()
+    original = path.read_bytes() if path.exists() else None
+    pending = []
+    with tempfile.TemporaryDirectory() as directory:
+        for protocol in PROTO:
+            if not owned(protocol):
+                continue
+            require_upgrade(protocol)
+            for item in (meta(protocol), conf(protocol), unitpath(protocol)):
+                trusted_path(item)
+            old = conf(protocol).read_bytes()
+            state = read_meta(protocol)
+            current = json.loads(config_text(protocol, state, cfgdir(protocol)))
+            if json.loads(old) != current:
+                if original is not None or json.loads(old) != legacy_egress_config(current):
+                    raise Failure(f"{PROTO[protocol]} 存在手动修改的核心配置，请先核对后再应用。")
+            desired = config_text(protocol, state, cfgdir(protocol), egress_policy=policy)
+            if json.loads(old) == json.loads(desired):
+                continue
+            candidate = Path(directory) / (protocol + ".json")
+            write(candidate, desired)
+            try:
+                verify_config(protocol, binary(protocol), candidate)
+            except Failure as error:
+                raise Failure(f"{PROTO[protocol]} 配置校验失败，未应用白名单。") from error
+            pending.append((protocol, old, desired, is_active(service(protocol))))
+        if not confirm("保存 IPv6 出口白名单，并依次重启配置有变化的运行中节点？"):
+            return
+        changed = []
+        try:
+            for protocol, old, desired, active in pending:
+                changed.append((protocol, old, active))
+                write(conf(protocol), desired)
+                if active:
+                    start_check(protocol)
+            write(path, jd(policy))
+        except (Exception, KeyboardInterrupt) as error:
+            rollback_failed = []
+            for protocol, old, active in reversed(changed):
+                try:
+                    write(conf(protocol), old)
+                    if active:
+                        start_check(protocol)
+                except Exception:
+                    rollback_failed.append(PROTO[protocol])
+            if path.exists() and original is None:
+                path.unlink()
+            elif original is not None:
+                write(path, original)
+            if rollback_failed:
+                raise Failure("以下节点恢复失败：" + "、".join(rollback_failed)) from error
+            raise
+    print("白名单已应用。策略已保存，服务重启后仍会使用。")
+
+
+def ipv6_egress_menu():
+    while True:
+        menu_screen("IPv6 出口白名单")
+        policy = load_egress_policy()
+        print(f"默认出口 IPv4 · 本地规则 {len(policy['local'])} 条 · 远程文件 {len(policy['sources'])} 个")
+        print("1 查看白名单\n2 添加本地规则\n3 添加远程 Clash 规则文件\n4 刷新远程规则\n5 删除白名单条目\n0 返回上一级")
+        choice = menu_choice("012345")
+        if choice == "0":
+            return
+        try:
+            if choice == "1":
+                for rule in policy["local"]:
+                    print(jd(rule).strip().replace("\n", " "))
+                for index, source in enumerate(policy["sources"].values(), 1):
+                    print(f"远程文件 {index}：{source['behavior']} · {len(source['rules'])} 条")
+            elif choice == "2":
+                rule = prompt("输入域名、IPv6 或一条 Clash 规则（0 取消）")
+                if rule == "0":
+                    continue
+                for item in parse_egress_rules(rule):
+                    if item not in policy["local"]:
+                        policy["local"].append(item)
+                apply_egress_policy(policy)
+            elif choice == "3":
+                url = prompt("HTTPS 规则文件直链（0 取消）")
+                if url == "0":
+                    continue
+                print("1 classical\n2 domain\n3 ipcidr\n0 返回")
+                kind = menu_choice("0123")
+                if kind == "0":
+                    continue
+                behavior = {"1": "classical", "2": "domain", "3": "ipcidr"}[kind]
+                policy["sources"][url] = {"behavior": behavior, "rules": download_egress_rules(url, behavior)}
+                apply_egress_policy(policy)
+            elif choice == "4":
+                for url, source in policy["sources"].items():
+                    source["rules"] = download_egress_rules(url, source["behavior"])
+                apply_egress_policy(policy)
+            else:
+                local = policy["local"]
+                sources = list(policy["sources"])
+                for index, rule in enumerate(local, 1):
+                    print(f"{index} {rule}")
+                for index, url in enumerate(sources, len(local) + 1):
+                    print(f"{index} 远程规则文件 {urllib.parse.urlsplit(url).hostname}")
+                print("0 返回")
+                index = int(menu_choice(range(len(local) + len(sources) + 1)))
+                if index == 0:
+                    continue
+                if index <= len(local):
+                    local.pop(index - 1)
+                else:
+                    del policy["sources"][sources[index - len(local) - 1]]
+                apply_egress_policy(policy)
+        except (Failure, OSError, ValueError) as error:
+            print(f"未完成：{error}")
+        menu_result()
+
+
+def sb_config(inbound, m, egress_policy=None):
     rules = []
     if m.get("clients"):
         sources = [str(ipaddress.ip_network(v)) for v in m["clients"]]
         rules.append({"source_ip_cidr": sources, "invert": True, "action": "reject"})
-    # Resolve names before checking destination addresses. Keep the normal
-    # direct outbound, but disallow proxy traffic to local and metadata services.
-    rules.extend([{"action": "resolve"},
-                  {"ip_is_private": True, "action": "reject"},
+    policy = load_egress_policy() if egress_policy is None else egress_policy
+    allowed = egress_matches(policy)
+    domains = [rule for rule in allowed if "ip_cidr" not in rule]
+    if domains:
+        rules.append({"type": "logical", "mode": "or", "rules": domains,
+                      "action": "resolve", "strategy": "ipv6_only"})
+        rules.append({"type": "logical", "mode": "or", "rules": domains, "invert": True,
+                      "action": "resolve", "strategy": "ipv4_only"})
+    else:
+        rules.append({"action": "resolve", "strategy": "ipv4_only"})
+    # Check the resolved destination before allowing either managed exit.
+    rules.extend([{"ip_is_private": True, "action": "reject"},
                   {"ip_cidr": ["0.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
                                "169.254.0.0/16", "168.63.129.16/32", "224.0.0.0/3",
                                "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"],
                    "action": "reject"}])
+    if allowed:
+        rules.append({"type": "logical", "mode": "or", "rules": allowed,
+                      "action": "route", "outbound": "ipv6-whitelist"})
+    rules.append({"ip_cidr": ["::/0"], "action": "reject"})
     return {"log":{"level":"warn"}, "inbounds":[inbound],
             "dns":{"servers":[{"type":"local","tag":"system"}]},
-            "outbounds":[{"type":"direct","tag":"direct"}],
+            "outbounds":[{"type":"direct","tag":"direct",
+                          "domain_resolver":{"server":"system","strategy":"ipv4_only"}},
+                         {"type":"direct","tag":"ipv6-whitelist",
+                          "domain_resolver":{"server":"system","strategy":"ipv6_only"}}],
             "route":{"rules":rules,"final":"direct"}}
 
 
-def snell_config(m):
+def snell_config(m, egress_policy=None):
     v=int(str(m["version"]).split(".")[0]);v=5 if v==4 else v
     if v not in (5,6):raise Failure("Snell 不支持此版本。")
     c={"type":"snell","tag":"snell-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],"version":v,"psk":m["password"]}
     if v==6:c["mode"]=m.get("mode","default")
     else:c["obfs_mode"]=m.get("obfs_mode","none")
     if m.get("tfo"):c["tcp_fast_open"]=True
-    return sb_config(c,m)
-def hy2_config(m,d):
+    return sb_config(c,m,egress_policy)
+def hy2_config(m,d, egress_policy=None):
     c={"type":"hysteria2","tag":"hy2-in","listen":m.get("listen","::"),"listen_port":m["port"],
        "users":[{"password":m["password"]}],"tls":{"enabled":True,"certificate_path":str(d/"cert.pem"),"key_path":str(d/"key.pem")}}
     if m.get("obfs"):c["obfs"]={"type":"salamander","password":m["obfs"]}
-    return sb_config(c,m)
-def reality_config(m):
+    return sb_config(c,m,egress_policy)
+def reality_config(m, egress_policy=None):
     return sb_config({"type":"vless","tag":"reality-in","listen":m.get("listen","0.0.0.0"),"listen_port":m["port"],
                       "users":[{"uuid":m["uuid"],"flow":"xtls-rprx-vision"}],
                       "tls":{"enabled":True,"server_name":m["sni"],"reality":{"enabled":True,
                            "handshake":{"server":m["target"],"server_port":m["target_port"]},
-                           "private_key":m["private"],"short_id":[m["shortid"]]}}},m)
-def config_text(p,m,d):
-    if p=="snell":return jd(snell_config(m))
+                           "private_key":m["private"],"short_id":[m["shortid"]]}}},m,egress_policy)
+def config_text(p,m,d, *, egress_policy=None):
+    if p=="snell":return jd(snell_config(m,egress_policy))
     if p=="hy2":
-        config=hy2_config(m,d)
+        config=hy2_config(m,d,egress_policy)
         tls=config["inbounds"][0]["tls"]
         for key in ("certificate","key"):
             tls[key]=Path(tls.pop(key+"_path")).read_text().splitlines()
         return jd(config)
-    return jd(reality_config(m))
+    return jd(reality_config(m,egress_policy))
 
 def make_cert(d,sni):
     need("openssl")
@@ -2227,15 +2496,16 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice("0123456789")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 卸载本脚本服务并删除所有节点\n0 退出")
+            k=menu_choice(range(11))
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
             elif k=="5":bbr_menu()
             elif k=="7":firewall_menu()
             elif k=="8":core_menu()
-            elif k in ("4","6","9"):
+            elif k=="9":ipv6_egress_menu()
+            elif k in ("4","6","10"):
                 try:
                     if k=="4":
                         if export_menu():return

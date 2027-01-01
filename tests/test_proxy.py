@@ -17,7 +17,7 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
             output = stack.enter_context(patch("builtins.print"))
@@ -27,8 +27,8 @@ class Regression(unittest.TestCase):
             menu = next(call.args[0] for call in output.call_args_list
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
-            self.assertEqual(menu.splitlines()[-3:],
-                             ["8 sing-box 核心管理", "9 卸载本脚本服务并删除所有节点", "0 退出"])
+            self.assertEqual(menu.splitlines()[-4:],
+                             ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
@@ -618,13 +618,27 @@ class Regression(unittest.TestCase):
             confirm.assert_not_called()
             restore.assert_called_once_with("snell","verified","ok",core_version=m.CORE_VERSION)
 
+    def test_egress_import_uses_membership_not_clash_policy_name(self):
+        rules = m.parse_egress_rules(
+            "payload:\n  - 'DOMAIN,gspe1-ssl.ls.apple.com,US'\n"
+            "  - IP-CIDR6,2606:4700::/32,IPv6,no-resolve"
+        )
+        self.assertEqual(rules, [
+            {"domain": ["gspe1-ssl.ls.apple.com"]}, {"ip_cidr": ["2606:4700::/32"]}
+        ])
+        self.assertEqual(m.parse_egress_rules("payload:\n - +.apple.com", "domain"),
+                         [{"domain_suffix": ["apple.com"]}])
+        for text in ("IP-CIDR,1.1.1.1/32", "IP-CIDR6,::/0", "MATCH,IPV6", "SRC-IP-CIDR,::1"):
+            with self.subTest(text=text), self.assertRaises(m.Failure):
+                m.parse_egress_rules(text)
+
     def test_private_route(self):
         c=m.sb_config({},dict(clients=["192.0.2.1/32"]))
         rules=c["route"]["rules"]
         self.assertTrue(rules[0]["invert"])
         self.assertEqual(rules[1]["action"],"resolve")
-        self.assertIn("169.254.0.0/16",rules[-1]["ip_cidr"])
-        self.assertTrue(rules[-2]["ip_is_private"])
+        self.assertTrue(any("169.254.0.0/16" in r.get("ip_cidr",[]) for r in rules))
+        self.assertTrue(any(r.get("ip_is_private") for r in rules))
 
 class ServerAddressTests(unittest.TestCase):
     def setUp(self):

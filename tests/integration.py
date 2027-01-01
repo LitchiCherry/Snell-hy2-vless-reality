@@ -139,6 +139,7 @@ def main():
             print("PASS: Snell V5 server forwarded UDP over its TCP transport")
             if "--hopping" in sys.argv:
                 test_hopping(d,mp["hy2"],echo.server_port)
+                test_egress_policy(d)
             for proto in m.PROTO:
                 try:via_socks(mp[proto]["local"],denied.server_port)
                 except (OSError,AssertionError,EOFError,RuntimeError):pass
@@ -212,6 +213,94 @@ def test_hopping(d, source, echo_port):
         if server:stop(server)
         try:m.apply_hop(remove=True)
         finally:command("ip","netns","delete",namespace)
+
+
+def test_egress_policy(d):
+    """Run both address families over actual HY2 inside the disposable runner."""
+    import socketserver
+    import struct
+
+    ipv4 = "1.0.0.250"
+    ipv6 = "2606:4700:4700::abcd"
+    apple = "gspe1-ssl.ls.apple.com"
+    other = "ordinary.example"
+    v4_only = "only-v4.example"
+
+    class DNS(socketserver.BaseRequestHandler):
+        def handle(self):
+            data, sock = self.request
+            offset = 12
+            labels = []
+            while data[offset]:
+                length = data[offset]
+                labels.append(data[offset+1:offset+1+length].decode("ascii"))
+                offset += length + 1
+            qtype = struct.unpack_from("!H", data, offset + 1)[0]
+            name = ".".join(labels)
+            answer = b""
+            if qtype == 1 or (qtype == 28 and name != v4_only):
+                family, address = (socket.AF_INET, ipv4) if qtype == 1 else (socket.AF_INET6, ipv6)
+                payload = socket.inet_pton(family, address)
+                answer = struct.pack("!HHHIH", 0xc00c, qtype, 1, 60, len(payload)) + payload
+            sock.sendto(data[:2] + struct.pack("!HHHHH", 0x8180, 1, bool(answer), 0, 0)
+                        + data[12:offset+5] + answer, self.client_address)
+
+    class HTTP(Handler):
+        def do_GET(self):
+            body = b"IPv6" if self.server.address_family == socket.AF_INET6 else b"IPv4"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    class HTTP6(http.server.ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+    with contextlib.ExitStack() as cleanup:
+        for family, cidr in (("-4", ipv4+"/32"), ("-6", ipv6+"/128")):
+            subprocess.run(["ip", family, "addr", "add", cidr, "dev", "lo"], check=True)
+            cleanup.callback(subprocess.run, ["ip", family, "addr", "del", cidr, "dev", "lo"], check=True)
+        v4 = http.server.ThreadingHTTPServer((ipv4, 0), HTTP)
+        v6 = HTTP6((ipv6, v4.server_port), HTTP)
+        dns = socketserver.UDPServer(("127.0.0.1", 0), DNS)
+        for server in (v4, v6, dns):
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            cleanup.callback(server.server_close)
+            cleanup.callback(server.shutdown)
+        policy = {"local": m.parse_egress_rules(f"DOMAIN,{apple}\nDOMAIN,{v4_only}"), "sources": {}}
+        hy_port = port(socket.SOCK_DGRAM)
+        cfg = m.hy2_config({"port": hy_port, "listen": "127.0.0.1", "password": "fixture"}, d, policy)
+        cfg["dns"]["servers"] = [{"type": "udp", "tag": "system", "server": "127.0.0.1", "server_port": dns.server_address[1]}]
+        server = launch(d, "egress-server", cfg)
+        cleanup.callback(stop, server)
+        local = port()
+        client = launch(d, "egress-client", {
+            "inbounds": [{"type": "socks", "listen": "127.0.0.1", "listen_port": local}],
+            "outbounds": [{"type": "hysteria2", "server": "127.0.0.1", "server_port": hy_port,
+                           "password": "fixture",
+                           "tls": {"enabled": True, "server_name": "www.bing.com",
+                                   "certificate_path": str(d/"cert.pem")}}]})
+        cleanup.callback(stop, client)
+
+        def request(name):
+            return subprocess.run(["curl", "-q", "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{local}",
+                                   "-fsS", "--max-time", "20", f"http://{name}:{v4.server_port}/pep/gcc"],
+                                  capture_output=True, text=True)
+
+        try:
+            hit = request(apple)
+            miss = request(other)
+            failed = request(v4_only)
+            literal = request(f"[{ipv6}]")
+            assert (hit.returncode, hit.stdout) == (0, "IPv6"), (hit.stderr, hit.stdout)
+            assert (miss.returncode, miss.stdout) == (0, "IPv4"), (miss.stderr, miss.stdout)
+            assert failed.returncode, "A-only whitelisted name used the wrong exit"
+            assert literal.returncode, "Unlisted IPv6 literal used the IPv6 exit"
+        except Exception:
+            for name in ("egress-server", "egress-client"):
+                print((d/(name+".log")).read_text(), file=sys.stderr)
+            raise
+        print("PASS: Apple GCC hostname used IPv6, other name used IPv4, and strict rejects held over real HY2")
 
 
 if __name__=="__main__":main()
