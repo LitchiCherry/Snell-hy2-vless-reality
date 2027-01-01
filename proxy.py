@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.20"
+VERSION = "2.2.21"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -2227,15 +2227,15 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 卸载本脚本服务并删除所有节点\n9 sing-box 核心管理\n0 退出")
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 卸载本脚本服务并删除所有节点\n0 退出")
             k=menu_choice("0123456789")
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
             elif k=="5":bbr_menu()
             elif k=="7":firewall_menu()
-            elif k=="9":core_menu()
-            elif k in ("4","6","8"):
+            elif k=="8":core_menu()
+            elif k in ("4","6","9"):
                 try:
                     if k=="4":
                         if export_menu():return

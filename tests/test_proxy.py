@@ -17,10 +17,18 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
+            uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
+            output = stack.enter_context(patch("builtins.print"))
             m.main()
             export.assert_called_once()
+            uninstall.assert_called_once_with()
+            menu = next(call.args[0] for call in output.call_args_list
+                        if call.args and isinstance(call.args[0], str)
+                        and call.args[0].startswith("1 Snell"))
+            self.assertEqual(menu.splitlines()[-3:],
+                             ["8 sing-box 核心管理", "9 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
