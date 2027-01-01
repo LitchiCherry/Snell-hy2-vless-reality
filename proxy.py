@@ -1048,6 +1048,7 @@ def serve_with_ad_records(protocol, config_path):
 def show_ad_records(policy):
     if not policy.get("record"):
         print("广告拦截记录未开启。")
+        menu_result()
         return
     if not policy["enabled"]:
         print("广告拦截已关闭。这里只显示过去一小时内的命中。")
@@ -1075,19 +1076,34 @@ def show_ad_records(policy):
             summary[key] = (count + 1, stamp, source) if stamp >= last else (count + 1, last, last_source)
     if not summary:
         print("过去一小时暂无广告域名命中记录。")
+        menu_result()
         return
-    print("最近 1 小时 · 按最近命中排序")
     ordered = sorted(summary.items(), key=lambda item: item[1][1], reverse=True)
-    width = max(4, max(len(domain) for (domain, _), _ in ordered[:50]))
-    print("域名" + " " * (width - 4) + "  协议" + " " * 19 + "  次数  最近命中  最近识别方式")
-    for (domain, protocol), (count, stamp, source) in ordered[:50]:
-        time_label = time.strftime("%H:%M:%S", time.localtime(stamp / 1000000))
-        method = "客户端提供" if source == "supplied" else "IP 嗅探"
-        print(f"{domain:<{width}}  {PROTO[protocol]:<23}  {count:>4}  {time_label}  {method}")
-    if truncated:
-        print("某协议记录超过读取上限，计数只包含最近 10000 次。")
-    if len(ordered) > 50:
-        print(f"已显示最近的 50 项，共 {len(ordered)} 项域名和协议组合。")
+    display_ad_record_pages(ordered, truncated)
+
+
+def display_ad_record_pages(ordered, truncated):
+    size = 50
+    pages = (len(ordered) + size - 1) // size
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    for page, start in enumerate(range(0, len(ordered), size), 1):
+        if page > 1:
+            menu_screen("广告域名拦截记录")
+        print(f"最近 1 小时 · 第 {page}/{pages} 页 · 共 {len(ordered)} 条")
+        rows = ordered[start:start+size]
+        width = max(4, max(len(domain) for (domain, _), _ in rows))
+        print("域名" + " " * (width - 4) + "  协议" + " " * 19 + "  次数  最近命中  最近识别方式")
+        for (domain, protocol), (count, stamp, source) in rows:
+            time_label = time.strftime("%H:%M:%S", time.localtime(stamp / 1000000))
+            method = "客户端提供" if source == "supplied" else "IP 嗅探"
+            print(f"{domain:<{width}}  {PROTO[protocol]:<23}  {count:>4}  {time_label}  {method}")
+        if truncated:
+            print("某协议记录超过读取上限，计数只包含最近 10000 次。")
+        if not interactive:
+            return
+        label = "回车看下一页，0 返回上一级" if page < pages else "已到最后一页，回车或输入 0 返回上一级"
+        if menu_choice(("", "0"), label) == "0":
+            return
 
 
 def ads_menu():
@@ -1112,7 +1128,6 @@ def ads_menu():
             if choice == "6":
                 menu_screen("广告域名拦截记录")
                 show_ad_records(policy)
-                menu_result()
                 continue
             if choice == "1":
                 policy["enabled"] = not policy["enabled"]

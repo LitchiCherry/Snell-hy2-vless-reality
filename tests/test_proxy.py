@@ -580,6 +580,19 @@ class Regression(unittest.TestCase):
             "DEBUG[0000] [12 2ms] router: match[4] rule_set=rkit-ad-block => reject", pending),
             ("ads.example", "supplied"))
 
+    def test_ad_records_page_at_50_and_zero_returns_without_more_rows(self):
+        rows = [((f"ads{i}.example", "hy2"), (1, 1000000, "supplied")) for i in range(101)]
+        with patch.object(m.sys.stdin, "isatty", return_value=True), patch.object(
+            m.sys.stdout, "isatty", return_value=True
+        ), patch.object(m, "menu_choice", side_effect=["", "0"]) as choice, patch("builtins.print") as output:
+            m.display_ad_record_pages(rows, False)
+        printed = [call.args[0] for call in output.call_args_list if call.args]
+        self.assertEqual(sum(str(line).startswith("ads") for line in printed), 100)
+        self.assertIn("最近 1 小时 · 第 1/3 页 · 共 101 条", printed)
+        self.assertIn("最近 1 小时 · 第 2/3 页 · 共 101 条", printed)
+        self.assertNotIn("最近 1 小时 · 第 3/3 页 · 共 101 条", printed)
+        self.assertEqual(choice.call_count, 2)
+
     def test_ads_timer_does_not_download_when_disabled_or_not_due(self):
         for state in (False, True):
             with patch.object(m, "load_ads_policy", return_value={
