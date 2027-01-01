@@ -781,7 +781,7 @@ def apply_egress_policy(policy):
     apply_node_policy(egress_policy_path(), policy, "IPv6 出口白名单", egress_policy=policy)
 
 
-def apply_node_policy(path, policy, label, *, automatic=False, **config_options):
+def apply_node_policy(path, policy, label, *, automatic=False, before_apply=None, **config_options):
     original = path.read_bytes() if path.exists() else None
     pending = []
     with tempfile.TemporaryDirectory() as directory:
@@ -809,6 +809,8 @@ def apply_node_policy(path, policy, label, *, automatic=False, **config_options)
             pending.append((protocol, old, desired, is_active(service(protocol))))
         if not automatic and not confirm(f"保存{label}设置" + ("，并依次重启配置有变化的运行中节点" if any(item[3] for item in pending) else "") + "？"):
             return False
+        if before_apply is not None:
+            before_apply()
         changed = []
         try:
             for protocol, old, desired, active in pending:
@@ -936,12 +938,16 @@ def check_ads_units():
 
 def ensure_ads_timer():
     check_ads_units()
+    created = []
     for name, content in ads_units().items():
         path = UNIT / name
         if not path.exists():
             write(path, content, 0o644)
-    run(["systemctl", "daemon-reload"])
-    run(["systemctl", "enable", "--now", ADS_TIMER])
+            created.append(path)
+    if created:
+        run(["systemctl", "daemon-reload"])
+    set_boot_start(ADS_TIMER, True)
+    run(["systemctl", "start", ADS_TIMER])
     if not is_active(ADS_TIMER):
         raise Failure("广告订阅更新定时器未启动。")
 
@@ -975,6 +981,8 @@ def ads_menu():
         count = len({domain for rules in policy["sources"].values() for domain in rules})
         state = "已开启" if policy["enabled"] else "已关闭"
         print(f"{state} · {len(policy['sources'])} 个订阅 · {count} 条规则 · 每 {policy['hours']} 小时更新")
+        if policy["enabled"] and not is_active(ADS_TIMER):
+            print("自动更新定时器未运行。保存设置可重新启用。")
         if policy["updated"]:
             print("最近更新：" + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(policy["updated"])))
         print("仅针对 Rkit 节点转发的流量。")
@@ -1021,11 +1029,11 @@ def ads_menu():
                     raise Failure("请先添加订阅。")
                 policy = refresh_ads_policy(policy)
             check_ads_units()
-            if apply_node_policy(ads_policy_path(), policy, "广告域名拦截", ads_policy=policy):
-                if policy["enabled"]:
-                    ensure_ads_timer()
-                elif (UNIT / ADS_TIMER).exists() or (UNIT / ADS_SERVICE).exists():
-                    remove_ads_timer()
+            prepare = ensure_ads_timer if policy["enabled"] else None
+            saved = apply_node_policy(ads_policy_path(), policy, "广告域名拦截",
+                                      before_apply=prepare, ads_policy=policy)
+            if saved and not policy["enabled"] and any((UNIT / name).exists() for name in ads_units()):
+                remove_ads_timer()
         except Cancelled:
             continue
         except (Failure, OSError, ValueError) as error:
