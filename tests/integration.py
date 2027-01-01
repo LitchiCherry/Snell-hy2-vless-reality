@@ -279,7 +279,7 @@ def test_egress_policy(d):
         hy_port = port(socket.SOCK_DGRAM)
         cfg = m.hy2_config({"port": hy_port, "listen": "127.0.0.1", "password": "fixture"}, d, policy)
         m.apply_ad_rules(cfg, {"enabled": True, "sources": {
-            "fixture": ["ads.example", "+.tracking.example"]}})
+            "fixture": ["ads.example", "+.tracking.example"]}}, policy)
         cfg["dns"]["servers"] = [{"type": "udp", "tag": "system", "server": "127.0.0.1", "server_port": dns.server_address[1]}]
         server = launch(d, "egress-server", cfg)
         cleanup.callback(stop, server)
@@ -309,6 +309,7 @@ def test_egress_policy(d):
             assert (miss.returncode, miss.stdout) == (0, "IPv4"), (miss.stderr, miss.stdout)
             assert failed.returncode, "A-only whitelisted name used the wrong exit"
             assert literal.returncode, "Unlisted IPv6 literal used the IPv6 exit"
+            assert request(f"[{ipv6}]", apple).returncode, "Sniffing bypassed the IPv6 address whitelist"
             assert request("ads.example").returncode, "Proxy accepted a listed advertising hostname"
             assert request("cdn.tracking.example").returncode, "Proxy accepted a listed advertising suffix"
             assert hidden_ad.returncode, "The HTTP Host in an IP request bypassed blocking"

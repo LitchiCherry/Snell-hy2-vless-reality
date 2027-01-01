@@ -893,7 +893,7 @@ def parse_ad_subscription(content):
     return sorted(domains)
 
 
-def apply_ad_rules(config, policy):
+def apply_ad_rules(config, policy, egress_policy=None):
     if not policy["enabled"]:
         return config
     entries = sorted({domain for rules in policy["sources"].values() for domain in rules})
@@ -906,7 +906,17 @@ def apply_ad_rules(config, policy):
         return config
     rules = config["route"]["rules"]
     insert = int(bool(rules and "source_ip_cidr" in rules[0]))
+    egress = load_egress_policy() if egress_policy is None else egress_policy
+    allowed_ipv6 = [cidr for item in egress_matches(egress) for cidr in item.get("ip_cidr", [])]
+    # Before sniffing or resolving, match only literal destinations. A name
+    # found in the payload must not turn an unlisted IPv6 address into an exit exception.
+    guard = {"ip_cidr": ["::/0"], "action": "reject"}
+    if allowed_ipv6:
+        guard = {"type": "logical", "mode": "and", "action": "reject", "rules": [
+            {"ip_cidr": ["::/0"]}, {"ip_cidr": allowed_ipv6, "invert": True},
+        ]}
     rules[insert:insert] = [
+        guard,
         {"ip_cidr": ["0.0.0.0/0", "::/0"], "action": "sniff",
          "sniffer": ["http", "tls", "quic"], "timeout": "300ms"},
         dict(block, action="reject"),
@@ -1190,7 +1200,7 @@ def config_text(p,m,d, *, egress_policy=None, ads_policy=None):
             tls[key] = Path(tls.pop(key + "_path")).read_text().splitlines()
     else:
         config = reality_config(m, egress_policy)
-    return jd(apply_ad_rules(config, load_ads_policy() if ads_policy is None else ads_policy))
+    return jd(apply_ad_rules(config, load_ads_policy() if ads_policy is None else ads_policy, egress_policy))
 
 def make_cert(d,sni):
     need("openssl")

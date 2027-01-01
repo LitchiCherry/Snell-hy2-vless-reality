@@ -17,7 +17,7 @@ url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/down
 本页对应版本的脚本摘要可用于单独核对。
 
 ```text
-07dc029eb20bed585a1d10c91ab90bd5b0bf8d9d788a9f28650b82db19ecb759  proxy.py
+5c173bca8e25317f0b34906f31d220d8cc47204b355db1ac4bbac158ea0eb1bb  proxy.py
 ```
 
 ## 运行环境
