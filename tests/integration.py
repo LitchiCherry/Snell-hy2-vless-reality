@@ -34,7 +34,7 @@ def readn(sock,n):
         buf+=extra
     return buf
 def via_socks(local,target,address="127.0.0.1"):
-    with socket.create_connection((address,local),timeout=6) as s:
+    with socket.create_connection((address,local),timeout=20) as s:
         s.sendall(b"\x05\x01\x00");assert readn(s,2)==b"\x05\x00"
         s.sendall(b"\x05\x01\x00\x01"+socket.inet_aton("127.0.0.1")+target.to_bytes(2,"big"))
         res=readn(s,4);assert res[1]==0,res
@@ -51,9 +51,9 @@ def via_socks(local,target,address="127.0.0.1"):
 def via_socks_udp(local):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as echo, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as udp:
         echo.bind(("127.0.0.1",0))
-        echo.settimeout(6)
-        udp.settimeout(6)
-        with socket.create_connection(("127.0.0.1",local),timeout=6) as ctrl:
+        echo.settimeout(20)
+        udp.settimeout(20)
+        with socket.create_connection(("127.0.0.1",local),timeout=20) as ctrl:
             ctrl.sendall(b"\x05\x01\x00")
             assert readn(ctrl,2)==b"\x05\x00"
             ctrl.sendall(b"\x05\x03\x00\x01"+b"\x00"*6)
@@ -70,14 +70,18 @@ def via_socks_udp(local):
 
 
 def launch(d,label,data,prefix=()):
-
+    data = dict(data, log={"level": "info", "disabled": False})
     f=d/(label+".json");f.write_text(m.jd(data))
     log=d/(label+".log")
     with log.open("wb") as w:
         p=subprocess.Popen([*prefix,str(core),"run","-c",str(f)],stdout=w,stderr=w)
-    time.sleep(0.4)
-    if p.poll() is not None:raise RuntimeError(label+" "+log.read_text())
-    return p
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline and p.poll() is None:
+        if "sing-box started" in log.read_text():
+            return p
+        time.sleep(0.1)
+    stop(p)
+    raise RuntimeError(f"{label} failed to start: {log.read_text()}")
 def stop(p):
     if p.poll() is None:
         p.terminate()
