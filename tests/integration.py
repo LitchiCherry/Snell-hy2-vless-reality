@@ -33,7 +33,7 @@ def readn(sock,n):
         if not extra:raise RuntimeError("Unexpected EOF")
         buf+=extra
     return buf
-def via_socks(local,target,address="127.0.0.1"):
+def via_socks(local,target,address="127.0.0.1",host="localhost"):
     with socket.create_connection((address,local),timeout=20) as s:
         s.sendall(b"\x05\x01\x00");assert readn(s,2)==b"\x05\x00"
         s.sendall(b"\x05\x01\x00\x01"+socket.inet_aton("127.0.0.1")+target.to_bytes(2,"big"))
@@ -41,7 +41,7 @@ def via_socks(local,target,address="127.0.0.1"):
         n={1:4,4:16}.get(res[3])
         if n is None:n=readn(s,1)[0]
         readn(s,n+2)
-        s.sendall(b"GET / HTTP/1.0\r\nHost: localhost\r\n\r\n")
+        s.sendall(f"GET / HTTP/1.0\r\nHost: {host}\r\n\r\n".encode("ascii"))
         response=b""
         while True:
             b=s.recv(4096)
@@ -119,6 +119,7 @@ def main():
             inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"port":[echo.server_port],"action":"route","outbound":"direct"})
             if proto=="snell":
                 inbound["route"]["rules"].insert(0,{"ip_cidr":["127.0.0.1/32"],"network":"udp","action":"route","outbound":"direct"})
+            m.apply_ad_rules(inbound, {"enabled": True, "sources": {"fixture": ["ads.example"]}})
             outbound={"server":"127.0.0.1","server_port":x["port"],"tag":"proxy"}
             if proto=="snell":
                 v=int(x["version"]);outbound.update(type="snell",version=4 if v==5 else v,psk=x["password"])
@@ -135,6 +136,13 @@ def main():
         try:
             for p in m.PROTO:start_pair(p)
             check(m.PROTO)
+            for p in m.PROTO:
+                try:
+                    via_socks(mp[p]["local"], echo.server_port, host="ads.example")
+                except (OSError, AssertionError, RuntimeError):
+                    print(f"PASS: {p} blocked an ad by sniffed HTTP Host")
+                else:
+                    raise AssertionError(f"{p} accepted the advertising host")
             via_socks_udp(mp["snell"]["local"])
             print("PASS: Snell V5 server forwarded UDP over its TCP transport")
             if "--hopping" in sys.argv:
