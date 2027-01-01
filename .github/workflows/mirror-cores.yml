@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "新增 IPv6 出口白名单、北京时间设置、回程路由和 IPv4 解锁查询。资源审查随发布包提供。" \
+              --notes "移除解锁查询及相关资源。IPv6 出口白名单、北京时间设置和回程路由继续可用。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

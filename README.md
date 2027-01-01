@@ -2,14 +2,14 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.22](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.23](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo '7bb96e44375c0cb948cc09be2b006d50e34faa100972fce10631d295abe5e8f3  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.23/proxy.py -o proxy.py && echo '9dfc6ee71fffd35d816c48c1e70aa3c85df224a1b55a112af5cb39cbb49460a3  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -52,8 +52,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 9 IPv6 出口白名单 | 添加本地规则、导入或刷新远程规则文件 |
 | 10 时区设置 | 查看当前时区，按需设为北京时间 |
 | 11 检测回程路由 | 从 VPS 追踪到电信、联通、移动和教育网的八个目标 |
-| 12 解锁查询 | 用 IPv4 查询 Apple GCC 和常见流媒体公开页面 |
-| 13 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
+| 12 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
 主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
 
@@ -69,9 +68,9 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 
 ## 时区与网络检测
 
-在 **10 时区设置** 可设置 `Asia/Shanghai`。**11 检测回程路由** 需要系统安装 `traceroute` 或 `tracepath`。**12 解锁查询** 用 IPv4 请求 Apple GCC、YouTube Premium、Netflix 样本片库页、Disney+ 和 ChatGPT。公开页面可访问时，仍需用自己的账号确认播放权限。
+在 **10 时区设置** 可设置 `Asia/Shanghai`。**11 检测回程路由** 需要系统安装 `traceroute` 或 `tracepath`。
 
-诊断代码随 Rkit 分发。原始工具、引用文件和后续更新的对比依据见 [资源审查](docs/RESOURCE_AUDIT.md)。
+诊断代码随 Rkit 分发。原版回程工具、引用文件和后续更新的对比依据见 [资源审查](docs/RESOURCE_AUDIT.md)。
 
 ## 下载与维护
 

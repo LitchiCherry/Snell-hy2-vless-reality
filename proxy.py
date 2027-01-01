@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.22"
+VERSION = "2.2.23"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -2566,46 +2566,6 @@ def return_route_test():
             print(f"{name}：探测未完成。")
 
 
-def ipv4_probe(url):
-    with tempfile.TemporaryDirectory() as directory:
-        body = Path(directory) / "body"
-        result = run(["curl", "-q", "-4", "--noproxy", "*", "--proto", "=https", "-sS",
-                      "--connect-timeout", "5", "--max-time", "12", "--max-filesize", "2097152",
-                      "-H", "Accept-Language: en-US,en;q=0.9", "-o", body, "-w", "%{http_code}", url],
-                     check=False, timeout=15)
-        if result.returncode or not re.fullmatch(r"[1-5]\d{2}", result.stdout):
-            return "", ""
-        return result.stdout, body.read_text(errors="replace")
-
-
-def media_unlock_test():
-    need("curl")
-    print("使用 VPS 的 IPv4 出口检测公开页面。网站可访问与账号能否播放需分别验证。", flush=True)
-    probes = (
-        ("Apple GCC", "https://gspe1-ssl.ls.apple.com/pep/gcc"),
-        ("YouTube Premium", "https://www.youtube.com/premium"),
-        ("Netflix 片库页面", "https://www.netflix.com/title/70143836"),
-        ("Disney+ 公开页面", "https://www.disneyplus.com/"),
-        ("ChatGPT 公开页面", "https://chatgpt.com/"),
-    )
-    for name, url in probes:
-        try:
-            code, body = ipv4_probe(url)
-        except Failure:
-            code, body = "", ""
-        if not code:
-            outcome = "请求失败"
-        elif name == "Apple GCC" and code == "200" and re.fullmatch(r"[A-Z]{2}", body.strip()):
-            outcome = body.strip()
-        elif name == "YouTube Premium" and "premium is not available in your country" in body.lower():
-            outcome = "页面提示当地未开放 Premium"
-        elif name == "Netflix 片库页面" and code == "404":
-            outcome = "样本片库页面不可用（HTTP 404）"
-        else:
-            outcome = f"HTTP {code}"
-        print(f"{name}：{outcome}", flush=True)
-
-
 def main():
     parser=argparse.ArgumentParser(description="Snell / HY2 / VLESS REALITY 独立三协议管理")
     parser.add_argument("--status",action="store_true");parser.add_argument("--apply-hopping",action="store_true")
@@ -2638,8 +2598,8 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 解锁查询\n13 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice(range(14))
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 卸载本脚本服务并删除所有节点\n0 退出")
+            k=menu_choice(range(13))
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
@@ -2647,7 +2607,7 @@ def main():
             elif k=="7":firewall_menu()
             elif k=="8":core_menu()
             elif k=="9":ipv6_egress_menu()
-            elif k in ("4","6","10","11","12","13"):
+            elif k in ("4","6","10","11","12"):
                 try:
                     if k=="4":
                         if export_menu():return
@@ -2656,10 +2616,6 @@ def main():
                     elif k=="11":
                         menu_screen("检测回程路由")
                         return_route_test()
-                        menu_result()
-                    elif k=="12":
-                        menu_screen("解锁查询")
-                        media_unlock_test()
                         menu_result()
                     elif uninstall_rkit():return
                 except Cancelled:

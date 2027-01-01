@@ -17,11 +17,11 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","13","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
             diagnostics = [stack.enter_context(patch.object(m, name)) for name in
-                           ("timezone_menu", "return_route_test", "media_unlock_test")]
+                           ("timezone_menu", "return_route_test")]
             output = stack.enter_context(patch("builtins.print"))
             m.main()
             export.assert_called_once()
@@ -31,9 +31,9 @@ class Regression(unittest.TestCase):
             menu = next(call.args[0] for call in output.call_args_list
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
-            self.assertEqual(menu.splitlines()[-7:],
+            self.assertEqual(menu.splitlines()[-6:],
                              ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 时区设置",
-                              "11 检测回程路由", "12 解锁查询", "13 卸载本脚本服务并删除所有节点", "0 退出"])
+                              "11 检测回程路由", "12 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
@@ -135,17 +135,6 @@ class Regression(unittest.TestCase):
             command = invocation.args[0]
             self.assertEqual(command[:3], ["traceroute", "-4", "-n"])
             self.assertTrue(m.ipaddress.IPv4Address(command[-1]).is_global)
-
-    def test_public_media_pages_are_not_reported_as_account_unlocks(self):
-        with patch.object(m, "need"), patch.object(
-            m, "ipv4_probe", side_effect=[("200", "US"), ("200", "Premium is not available in your country"),
-                                         ("404", ""), ("200", ""), ("403", "")]
-        ), patch("builtins.print") as output:
-            m.media_unlock_test()
-        output.assert_any_call("Apple GCC：US", flush=True)
-        output.assert_any_call("YouTube Premium：页面提示当地未开放 Premium", flush=True)
-        output.assert_any_call("Netflix 片库页面：样本片库页面不可用（HTTP 404）", flush=True)
-        output.assert_any_call("Disney+ 公开页面：HTTP 200", flush=True)
 
     def test_core_cleanup_requires_two_explicit_confirmations(self):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
