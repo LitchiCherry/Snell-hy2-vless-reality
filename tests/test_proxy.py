@@ -662,6 +662,37 @@ class Regression(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(m.Failure):
                 m.parse_egress_rules(text)
 
+    def test_view_egress_rules_shows_cached_domains_and_networks_by_source(self):
+        policy = {
+            "local": m.parse_egress_rules("DOMAIN,gspe1-ssl.ls.apple.com\nIP-CIDR6,2606:4700::/32"),
+            "sources": {
+                "https://rules.example/hidden-token/list.txt?key=private": {
+                    "behavior": "classical",
+                    "rules": m.parse_egress_rules("DOMAIN-SUFFIX,example.org\nIP-CIDR6,2001:4860::/32"),
+                },
+                "https://another.example/rules": {
+                    "behavior": "domain",
+                    "rules": m.parse_egress_rules("apple.com", "domain"),
+                },
+            },
+        }
+        with patch.object(m, "load_egress_policy", return_value=policy), patch.object(
+            m, "menu_choice", side_effect=["1", "0"]
+        ), patch.object(m, "download_egress_rules") as download, patch.object(
+            m, "menu_result"
+        ), patch("builtins.print") as output:
+            m.ipv6_egress_menu()
+        lines = [call.args[0] for call in output.call_args_list if call.args]
+        start = lines.index("本地规则")
+        self.assertEqual(lines[start:start+8], [
+            "本地规则", "  DOMAIN  gspe1-ssl.ls.apple.com", "  IP-CIDR6  2606:4700::/32",
+            "远程规则 1（rules.example）", "  DOMAIN-SUFFIX  example.org", "  IP-CIDR6  2001:4860::/32",
+            "远程规则 2（another.example）", "  DOMAIN  apple.com",
+        ])
+        self.assertNotIn("hidden-token", str(lines))
+        self.assertNotIn("key=private", str(lines))
+        download.assert_not_called()
+
     def test_egress_apply_migrates_old_configuration_and_rolls_back_on_failure(self):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
             root = Path(directory)

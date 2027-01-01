@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.23"
+VERSION = "2.2.24"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -825,6 +825,26 @@ def apply_egress_policy(policy):
     print("白名单已应用。策略已保存，服务重启后仍会使用。")
 
 
+def show_egress_rules(policy):
+    groups = [("本地规则", policy["local"])]
+    for index, (url, source) in enumerate(policy["sources"].items(), 1):
+        host = urllib.parse.urlsplit(url).hostname
+        groups.append((f"远程规则 {index}（{host}）", source["rules"]))
+    if not policy["sources"]:
+        groups.append(("远程规则", []))
+    for index, (title, rules) in enumerate(groups):
+        if index:
+            print()
+        print(title)
+        if not rules:
+            print("  暂无规则")
+        for rule in rules:
+            for field, values in rule.items():
+                kind = "IP-CIDR6" if field == "ip_cidr" else field.upper().replace("_", "-")
+                for value in values:
+                    print(f"  {kind}  {value}")
+
+
 def ipv6_egress_menu():
     while True:
         menu_screen("IPv6 出口白名单")
@@ -836,10 +856,8 @@ def ipv6_egress_menu():
             return
         try:
             if choice == "1":
-                for rule in policy["local"]:
-                    print(jd(rule).strip().replace("\n", " "))
-                for index, source in enumerate(policy["sources"].values(), 1):
-                    print(f"远程文件 {index}：{source['behavior']} · {len(source['rules'])} 条")
+                menu_screen("查看 IPv6 出口白名单")
+                show_egress_rules(policy)
             elif choice == "2":
                 rule = prompt("输入域名、IPv6 或一条 Clash 规则（0 取消）")
                 if rule == "0":
