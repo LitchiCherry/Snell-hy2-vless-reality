@@ -1,0 +1,117 @@
+name: Ubuntu compatibility
+on:
+  push:
+    branches: [main, rkit-ubuntu-compatibility]
+    paths:
+      - proxy.py
+      - assets.lock.json
+      - 'tests/**'
+      - .github/workflows/ubuntu-compatibility.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    name: Ubuntu ${{ matrix.version }} amd64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 23
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { version: '24.04', series: noble }
+          - { version: '24.10', series: oracular, archived: true }
+          - { version: '25.04', series: plucky, archived: true }
+          - { version: '25.10', series: questing, archived: true }
+          - { version: '26.04', series: resolute }
+          - { version: '26.10', series: stonking }
+    steps:
+      - name: Fetch test files and pinned cores
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p fixture/{tests,dist}
+          for file in proxy.py assets.lock.json tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
+            gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_SHA" > "fixture/$file"
+          done
+          current=$(jq -er .mirror_tag fixture/assets.lock.json)
+          previous=$(python3 -B -c 'import sys; sys.path.insert(0,"fixture"); import proxy; print(proxy.PREVIOUS_CORE["mirror_tag"])')
+          for tag in "$current" "$previous"; do
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "$tag-linux-amd64.tar.gz" -D fixture/dist
+          done
+          jq -r '.assets[] | select(.arch=="amd64") | .sha256 + "  fixture/dist/" + .name' fixture/assets.lock.json | sha256sum -c -
+      - name: Download official Ubuntu Server image
+        env:
+          SERIES: ${{ matrix.series }}
+          VERSION: ${{ matrix.version }}
+        run: |
+          set -euo pipefail
+          base="https://cloud-images.ubuntu.com/releases/$SERIES/release"
+          image="ubuntu-$VERSION-server-cloudimg-amd64.img"
+          curl -fsSL --retry 3 "$base/SHA256SUMS" -o SHA256SUMS
+          curl -fsSL --retry 3 "$base/$image" -o "$image"
+          awk -v image="*$image" '$2 == image { print; found=1 } END { if (!found) exit 1 }' SHA256SUMS | sha256sum -c -
+          mv "$image" ubuntu.img
+      - name: Start disposable Ubuntu VM
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils
+          ssh-keygen -q -t ed25519 -N '' -f guest-key
+          cat > user-data <<EOF_CLOUD
+          #cloud-config
+          ssh_authorized_keys:
+            - $(cat guest-key.pub)
+          EOF_CLOUD
+          printf 'instance-id: rkit-ci\nlocal-hostname: rkit-ci\n' > meta-data
+          cloud-localds seed.img user-data meta-data
+          qemu-img resize ubuntu.img 12G
+          accel=(-accel tcg,thread=multi -cpu max)
+          if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+            accel=(-accel kvm -cpu host -accel tcg,thread=multi)
+          fi
+          qemu-system-x86_64 "${accel[@]}" -smp 2 -m 3072 \
+            -drive file=ubuntu.img,format=qcow2,if=virtio \
+            -drive file=seed.img,format=raw,if=virtio \
+            -netdev user,id=net,hostfwd=tcp:127.0.0.1:22022-:22 -device virtio-net-pci,netdev=net \
+            -display none -serial file:guest-console.log -daemonize
+          ssh_args=(-i guest-key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=5 -o BatchMode=yes)
+          for attempt in {1..90}; do
+            if ssh "${ssh_args[@]}" -p 22022 ubuntu@127.0.0.1 true 2>/dev/null; then
+              break
+            fi
+            sleep 4
+          done
+          scp "${ssh_args[@]}" -P 22022 -r fixture ubuntu@127.0.0.1:
+      - name: Test protocols, services and rollback inside Ubuntu
+        env:
+          VERSION: ${{ matrix.version }}
+          ARCHIVED: ${{ matrix.archived }}
+        run: |
+          set -euo pipefail
+          ssh -i guest-key -p 22022 ubuntu@127.0.0.1 bash -s -- "$VERSION" "${ARCHIVED:-false}" <<'EOF_GUEST'
+          set -euo pipefail
+          source /etc/os-release
+          [[ "$ID" = ubuntu && "$VERSION_ID" = "$1" ]]
+          echo "Testing $PRETTY_NAME, kernel $(uname -r)"
+          systemctl --version | head -n 1
+          if ! command -v nft >/dev/null; then
+            if [[ "$2" = true ]]; then
+              sudo sed -i -E 's|https?://([^ /]+\.)?archive\.ubuntu\.com/ubuntu/?|http://old-releases.ubuntu.com/ubuntu/|g; s|https?://security\.ubuntu\.com/ubuntu/?|http://old-releases.ubuntu.com/ubuntu/|g' /etc/apt/sources.list.d/ubuntu.sources
+            fi
+            sudo apt-get update -qq
+            sudo apt-get install -y nftables
+          fi
+          cd fixture
+          python3 -B -m unittest discover -s tests
+          current=$(python3 -B -c 'import proxy; print(proxy.LOCK["mirror_tag"])')
+          tar xzf "dist/$current-linux-amd64.tar.gz"
+          sudo python3 -B tests/integration.py "$PWD/$current-linux-amd64/sing-box" --hopping
+          sudo env RKIT_DISPOSABLE_RUNNER="ubuntu-$VERSION_ID" python3 -I tests/systemd_smoke.py dist
+          EOF_GUEST
+      - name: Print guest boot diagnostics
+        if: failure()
+        run: if [[ -f guest-console.log ]]; then tail -n 100 guest-console.log; fi

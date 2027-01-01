@@ -47,8 +47,15 @@ def check_core_upgrade(protocol, unit):
     print("PASS: failed upgrade restored old core and service, then successful upgrade")
 
 if __name__ == "__main__":
-    if os.environ.get("RKIT_DISPOSABLE_RUNNER")!="ubuntu-24.04" or os.geteuid():
-        raise SystemExit("Disposable Ubuntu 24.04 runner only")
+    release = {}
+    for line in Path("/etc/os-release").read_text().splitlines():
+        key, separator, value = line.partition("=")
+        if separator:
+            release[key] = value.strip('"')
+    version = release.get("VERSION_ID")
+    if (os.geteuid() or release.get("ID") != "ubuntu" or
+            os.environ.get("RKIT_DISPOSABLE_RUNNER") != f"ubuntu-{version}"):
+        raise SystemExit("Run as root on an explicitly marked disposable Ubuntu VM only")
     m.root_required()
     m.ASSET_DIR = Path(sys.argv[1]).resolve()
     for p in ("snell","hy2","reality"):
