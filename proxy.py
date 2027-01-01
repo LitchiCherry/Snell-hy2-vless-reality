@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.27"
+VERSION = "2.2.28"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 MANAGER_HEADER = b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
@@ -652,7 +652,7 @@ def parse_egress_rules(text, behavior="classical"):
     return rules
 
 
-def download_egress_rules(url, behavior):
+def download_rule_text(url):
     need("curl")
     parsed = urllib.parse.urlsplit(url)
     if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
@@ -676,7 +676,11 @@ def download_egress_rules(url, behavior):
                      check=False)
         if result.returncode or result.stdout != "200":
             raise Failure("远程规则下载失败，请检查 HTTPS 直链和网络。")
-        rules = parse_egress_rules(dest.read_text(encoding="utf-8-sig"), behavior)
+        return dest.read_text(encoding="utf-8-sig")
+
+
+def download_egress_rules(url, behavior):
+    rules = parse_egress_rules(download_rule_text(url), behavior)
     if not rules:
         raise Failure("远程规则文件没有可用条目。")
     return rules
@@ -774,7 +778,10 @@ def check_ipv6_egress():
 def apply_egress_policy(policy):
     if egress_matches(policy):
         check_ipv6_egress()
-    path = egress_policy_path()
+    apply_node_policy(egress_policy_path(), policy, "IPv6 出口白名单", egress_policy=policy)
+
+
+def apply_node_policy(path, policy, label, *, automatic=False, **config_options):
     original = path.read_bytes() if path.exists() else None
     pending = []
     with tempfile.TemporaryDirectory() as directory:
@@ -788,9 +795,9 @@ def apply_egress_policy(policy):
             state = read_meta(protocol)
             current = json.loads(config_text(protocol, state, cfgdir(protocol)))
             if json.loads(old) != current:
-                if original is not None or json.loads(old) != legacy_egress_config(current):
-                    raise Failure(f"{PROTO[protocol]} 存在手动修改的核心配置，请先核对后再应用。")
-            desired = config_text(protocol, state, cfgdir(protocol), egress_policy=policy)
+                if egress_policy_path().exists() or json.loads(old) != legacy_egress_config(current):
+                    raise Failure(f"{PROTO[protocol]} 存在手动修改的核心配置，请先核对后再应用 {label}。")
+            desired = config_text(protocol, state, cfgdir(protocol), **config_options)
             if json.loads(old) == json.loads(desired):
                 continue
             candidate = Path(directory) / (protocol + ".json")
@@ -798,10 +805,10 @@ def apply_egress_policy(policy):
             try:
                 verify_config(protocol, binary(protocol), candidate)
             except Failure as error:
-                raise Failure(f"{PROTO[protocol]} 配置校验失败，未应用白名单。") from error
+                raise Failure(f"{PROTO[protocol]} 配置校验失败，未应用 {label}。") from error
             pending.append((protocol, old, desired, is_active(service(protocol))))
-        if not confirm("保存 IPv6 出口白名单，并依次重启配置有变化的运行中节点？"):
-            return
+        if not automatic and not confirm(f"保存{label}设置" + ("，并依次重启配置有变化的运行中节点" if any(item[3] for item in pending) else "") + "？"):
+            return False
         changed = []
         try:
             for protocol, old, desired, active in pending:
@@ -826,7 +833,204 @@ def apply_egress_policy(policy):
             if rollback_failed:
                 raise Failure("以下节点恢复失败：" + "、".join(rollback_failed)) from error
             raise
-    print("白名单已应用。策略已保存，服务重启后仍会使用。")
+    print(f"{label}设置已保存。")
+    return True
+
+
+ADS_DEFAULT = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=nohtml&showintro=0&mimetype=plaintext"
+ADS_SERVICE = "rkit-ad-rules.service"
+ADS_TIMER = "rkit-ad-rules.timer"
+
+
+def ads_policy_path():
+    return ROOT / "ad-blocking.json"
+
+
+def load_ads_policy():
+    path = ads_policy_path()
+    if not path.exists() and not path.is_symlink():
+        return {"enabled": False, "hours": 24, "updated": 0, "sources": {ADS_DEFAULT: []}}
+    trusted_path(path)
+    policy = json.loads(path.read_text())
+    if (not isinstance(policy, dict) or not isinstance(policy.get("enabled"), bool)
+            or type(policy.get("hours")) is not int or not 1 <= policy["hours"] <= 168
+            or type(policy.get("updated")) is not int
+            or not isinstance(policy.get("sources"), dict)):
+        raise Failure("广告订阅配置格式无效。")
+    return policy
+
+
+def parse_ad_subscription(content):
+    domains = set()
+    for lineno, raw in enumerate(content.splitlines(), 1):
+        line = raw.split("#", 1)[0].strip()
+        if not line or line.startswith("!") or line in ("payload:", "---", "..."):
+            continue
+        if line.startswith("- "):
+            line = line[2:].strip()
+        word = line.strip("'\042")
+        parts = word.split()
+        if len(parts) == 2 and parts[0] in ("0.0.0.0", "127.0.0.1", "::"):
+            word = parts[1]
+        suffix = word.startswith("+.")
+        word = word[2:] if suffix else word
+        try:
+            name = word.rstrip(".").lower().encode("idna").decode("ascii")
+            if (len(name) > 253 or "." not in name
+                    or not any(char.isalpha() for char in name.rsplit(".", 1)[-1])
+                    or any(not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+                           for label in name.split("."))):
+                raise ValueError
+        except (ValueError, UnicodeError) as error:
+            raise Failure(f"广告订阅第 {lineno} 行不是受支持的域名规则。") from error
+        domains.add("+." + name if suffix else name)
+        if len(domains) > 10000:
+            raise Failure("单份广告订阅最多支持 10000 条域名规则。")
+    if not domains:
+        raise Failure("广告订阅未包含有效域名。")
+    return sorted(domains)
+
+
+def apply_ad_rules(config, policy):
+    if not policy["enabled"]:
+        return config
+    entries = sorted({domain for rules in policy["sources"].values() for domain in rules})
+    block = {}
+    for key, values in (("domain", [v for v in entries if not v.startswith("+.")]),
+                        ("domain_suffix", [v[2:] for v in entries if v.startswith("+.")])):
+        if values:
+            block[key] = values
+    if not block:
+        return config
+    rules = config["route"]["rules"]
+    insert = int(bool(rules and "source_ip_cidr" in rules[0]))
+    rules[insert:insert] = [
+        {"ip_cidr": ["0.0.0.0/0", "::/0"], "action": "sniff",
+         "sniffer": ["http", "tls", "quic"], "timeout": "300ms"},
+        dict(block, action="reject"),
+    ]
+    return config
+
+
+def ads_units():
+    return {
+        ADS_SERVICE: "[Unit]\nDescription=Refresh Rkit ad domain subscriptions\n"
+                     "After=network-online.target\nWants=network-online.target\n"
+                     f"[Service]\nType=oneshot\nExecStart=/usr/bin/python3 -I {SHORTCUT} --refresh-ads\n",
+        ADS_TIMER: "[Unit]\nDescription=Check when Rkit ad domain subscriptions need refreshing\n"
+                   f"[Timer]\nOnCalendar=hourly\nPersistent=true\nUnit={ADS_SERVICE}\n"
+                   "[Install]\nWantedBy=timers.target\n",
+    }
+
+
+def check_ads_units():
+    for name, content in ads_units().items():
+        path = UNIT / name
+        if path.exists() or path.is_symlink():
+            trusted_path(path)
+            if path.read_text() != content:
+                raise Failure(f"{name} 已被其他配置使用。")
+        elif unit_exists(name):
+            raise Failure(f"检测到外部系统服务 {name}。")
+
+
+def ensure_ads_timer():
+    check_ads_units()
+    for name, content in ads_units().items():
+        path = UNIT / name
+        if not path.exists():
+            write(path, content, 0o644)
+    run(["systemctl", "daemon-reload"])
+    run(["systemctl", "enable", "--now", ADS_TIMER])
+    if not is_active(ADS_TIMER):
+        raise Failure("广告订阅更新定时器未启动。")
+
+
+def remove_ads_timer():
+    check_ads_units()
+    timer = UNIT / ADS_TIMER
+    if timer.is_file():
+        run(["systemctl", "disable", "--now", ADS_TIMER])
+    for name in ads_units():
+        (UNIT / name).unlink(missing_ok=True)
+    run(["systemctl", "daemon-reload"])
+
+
+def refresh_ads_policy(policy):
+    sources = {url: parse_ad_subscription(download_rule_text(url)) for url in policy["sources"]}
+    return dict(policy, sources=sources, updated=int(time.time()))
+
+
+def refresh_ads_if_due():
+    policy = load_ads_policy()
+    if policy["enabled"] and time.time() - policy["updated"] >= policy["hours"] * 3600:
+        updated = refresh_ads_policy(policy)
+        apply_node_policy(ads_policy_path(), updated, "广告域名拦截", automatic=True, ads_policy=updated)
+
+
+def ads_menu():
+    while True:
+        menu_screen("广告域名拦截")
+        policy = load_ads_policy()
+        count = len({domain for rules in policy["sources"].values() for domain in rules})
+        state = "已开启" if policy["enabled"] else "已关闭"
+        print(f"{state} · {len(policy['sources'])} 个订阅 · {count} 条规则 · 每 {policy['hours']} 小时更新")
+        if policy["updated"]:
+            print("最近更新：" + time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(policy["updated"])))
+        print("仅针对 Rkit 节点转发的流量。")
+        toggle = "关闭" if policy["enabled"] else "开启"
+        print(f"1 {toggle}拦截\n2 添加订阅\n3 查看或删除订阅\n4 设置更新频率\n5 立即更新\n0 返回上一级")
+        choice = menu_choice("012345")
+        if choice == "0":
+            return
+        try:
+            if choice == "1":
+                policy["enabled"] = not policy["enabled"]
+                if policy["enabled"]:
+                    if not policy["sources"]:
+                        raise Failure("请先添加至少一个订阅。")
+                    if not all(policy["sources"].values()):
+                        policy = refresh_ads_policy(policy)
+            elif choice == "2":
+                url = prompt("HTTPS 域名规则文件地址（0 取消）")
+                if url == "0":
+                    continue
+                if not url or (url not in policy["sources"] and len(policy["sources"]) >= 5):
+                    raise Failure("请输入有效地址，最多可添加五个订阅。")
+                policy["sources"][url] = parse_ad_subscription(download_rule_text(url))
+            elif choice == "3":
+                sources = list(policy["sources"])
+                for index, url in enumerate(sources, 1):
+                    print(f"{index} {urllib.parse.urlsplit(url).hostname} · {len(policy['sources'][url])} 条")
+                print("0 返回上一级")
+                index = int(menu_choice(range(len(sources)+1), "选择要删除的订阅", 0))
+                if index == 0:
+                    continue
+                if policy["enabled"] and len(sources) == 1:
+                    raise Failure("请先关闭广告拦截，再删除最后一个订阅。")
+                del policy["sources"][sources[index-1]]
+            elif choice == "4":
+                def valid_hours(text):
+                    hours = int(text)
+                    if not 1 <= hours <= 168:
+                        raise ValueError("请输入 1–168 小时。")
+                    return hours
+                policy["hours"] = input_value("更新间隔（小时）", valid_hours, policy["hours"])
+            else:
+                if not policy["sources"]:
+                    raise Failure("请先添加订阅。")
+                policy = refresh_ads_policy(policy)
+            check_ads_units()
+            if apply_node_policy(ads_policy_path(), policy, "广告域名拦截", ads_policy=policy):
+                if policy["enabled"]:
+                    ensure_ads_timer()
+                elif (UNIT / ADS_TIMER).exists() or (UNIT / ADS_SERVICE).exists():
+                    remove_ads_timer()
+        except Cancelled:
+            continue
+        except (Failure, OSError, ValueError) as error:
+            print(f"未完成：{error}")
+        menu_result()
 
 
 def show_egress_rules(policy):
@@ -968,15 +1172,17 @@ def reality_config(m, egress_policy=None):
                       "tls":{"enabled":True,"server_name":m["sni"],"reality":{"enabled":True,
                            "handshake":{"server":m["target"],"server_port":m["target_port"]},
                            "private_key":m["private"],"short_id":[m["shortid"]]}}},m,egress_policy)
-def config_text(p,m,d, *, egress_policy=None):
-    if p=="snell":return jd(snell_config(m,egress_policy))
-    if p=="hy2":
-        config=hy2_config(m,d,egress_policy)
-        tls=config["inbounds"][0]["tls"]
-        for key in ("certificate","key"):
-            tls[key]=Path(tls.pop(key+"_path")).read_text().splitlines()
-        return jd(config)
-    return jd(reality_config(m,egress_policy))
+def config_text(p,m,d, *, egress_policy=None, ads_policy=None):
+    if p == "snell":
+        config = snell_config(m, egress_policy)
+    elif p == "hy2":
+        config = hy2_config(m, d, egress_policy)
+        tls = config["inbounds"][0]["tls"]
+        for key in ("certificate", "key"):
+            tls[key] = Path(tls.pop(key + "_path")).read_text().splitlines()
+    else:
+        config = reality_config(m, egress_policy)
+    return jd(apply_ad_rules(config, load_ads_policy() if ads_policy is None else ads_policy))
 
 def make_cert(d,sni):
     need("openssl")
@@ -2210,6 +2416,8 @@ def uninstall_rkit():
     check_rkit_shortcut()
     owns_bbr_service()
     bbr_saved()
+    if (UNIT / ADS_TIMER).exists() or (UNIT / ADS_SERVICE).exists():
+        check_ads_units()
     nodes = []
     for protocol in PROTO:
         if owned(protocol):
@@ -2232,6 +2440,9 @@ def uninstall_rkit():
         except (Failure,OSError,ValueError,KeyError) as exc:
             raise Failure(f"{PROTO[protocol]} 未完全清理，Rkit 命令已保留，可检查后重试。{exc}") from exc
     remove_bbr_boot()
+    if (UNIT / ADS_TIMER).exists() or (UNIT / ADS_SERVICE).exists():
+        remove_ads_timer()
+    ads_policy_path().unlink(missing_ok=True)
     if check_rkit_shortcut():
         alias = SHORTCUT.with_name("rkit")
         if lowercase_shortcut_owned(alias):
@@ -2708,6 +2919,7 @@ def main():
     mode.add_argument("--network-up",choices=PROTO)
     mode.add_argument("--network-down",choices=PROTO)
     mode.add_argument("--test-ipv6-egress", action="store_true")
+    mode.add_argument("--refresh-ads", action="store_true")
     a=parser.parse_args();os.umask(0o077)
     root_required()
     if a.test_ipv6_egress:
@@ -2721,6 +2933,9 @@ def main():
     with open("/run/lock/shv-proxy.lock","a") as lock:
         try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:raise Failure("已有管理脚本正在运行，请勿同时修改。")
+        if a.refresh_ads:
+            refresh_ads_if_due()
+            return
         try:
             if install_shortcut():
                 print("正在打开本机已安装的新版 Rkit。", flush=True)
@@ -2734,8 +2949,8 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 更新本脚本\n13 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice(range(14))
+            print("1 Snell\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 广告域名拦截\n13 更新本脚本\n14 卸载本脚本服务并删除所有节点\n0 退出")
+            k=menu_choice(range(15))
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
@@ -2743,7 +2958,7 @@ def main():
             elif k=="7":firewall_menu()
             elif k=="8":core_menu()
             elif k=="9":ipv6_egress_menu()
-            elif k in ("4","6","10","11","12","13"):
+            elif k in ("4","6","10","11","12","13","14"):
                 try:
                     if k=="4":
                         if export_menu():return
@@ -2753,7 +2968,8 @@ def main():
                         menu_screen("检测回程路由")
                         return_route_test()
                         menu_result()
-                    elif k=="12":
+                    elif k=="12":ads_menu()
+                    elif k=="13":
                         menu_screen("更新本脚本")
                         if update_manager():
                             return True

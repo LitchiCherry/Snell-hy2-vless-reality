@@ -2,7 +2,7 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.27](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.28](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
@@ -12,12 +12,12 @@
 url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/download; curl -fsSL "$url/proxy.py" -o proxy.py && curl -fsSL "$url/SHA256SUMS" | grep -E '^[0-9a-f]{64}  proxy[.]py$' | sha256sum -c - && python3 -I proxy.py
 ```
 
-以后输入 `rkit` 或 `Rkit` 即可打开菜单。也可在主菜单选择 **12 更新本脚本**，校验并安装最新版后会自动打开新版菜单。
+以后输入 `rkit` 或 `Rkit` 即可打开菜单。也可在主菜单选择 **13 更新本脚本**，校验并安装最新版后会自动打开新版菜单。
 
 本页对应版本的脚本摘要可用于单独核对。
 
 ```text
-7ca75ca3adc15f4107b2e78b709a014d5a35dcb1e3664e3d44ff1c988fc729bd  proxy.py
+2081b79aec70b0dd18da795fe41dc4263b8a4765ac7dc059bbe3ac49da64add2  proxy.py
 ```
 
 ## 运行环境
@@ -58,10 +58,17 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 9 IPv6 出口白名单 | 添加本地规则、导入或刷新远程规则文件 |
 | 10 时区设置 | 查看当前时区，按需设为北京时间 |
 | 11 检测回程路由 | 从 VPS 追踪到电信、联通、移动和教育网的八个目标 |
-| 12 更新本脚本 | 从 GitHub 下载并校验最新版，更新后自动打开新版菜单 |
-| 13 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
+| 12 广告域名拦截 | 默认关闭，管理订阅和自动更新 |
+| 13 更新本脚本 | 从 GitHub 下载并校验最新版，更新后自动打开新版菜单 |
+| 14 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
 主菜单状态栏显示协议、运行状态和监听端口。进入协议菜单可看到节点状态。Snell 版本和兼容说明在 Snell 菜单内查看。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
+
+## 广告域名拦截
+
+主菜单 **12 广告域名拦截** 默认关闭。开启后由 Rkit 管理的 Snell、HY2 和 VLESS REALITY 共用订阅。内置 Peter Lowe 精简名单，也可添加 HTTPS 域名列表、Hosts 或 Clash 域名规则文件。只处理经节点转发的连接。目标只提供 IP 时会尝试从 HTTP、TLS 或 QUIC 读取可见域名，匹配才拦截。没有可见域名时按已有策略转发。
+
+自动更新默认每 24 小时，可设置为 1 至 168 小时，定时器每小时检查。下载或配置验证失败时保留上一份规则。应用有变化的规则时，会依次重启需要重新加载配置的运行中节点。
 
 ## IPv6 出口白名单
 

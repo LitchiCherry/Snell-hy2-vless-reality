@@ -1,7 +1,7 @@
 name: Validate and release Rkit
 on:
   push:
-    branches: [main, rkit-security-220, rkit-2217-validation, rkit-ipv6-validation]
+    branches: [main, rkit-security-220, rkit-2217-validation, rkit-ipv6-validation, rkit-ad-validation]
     paths: [proxy.py, assets.lock.json, 'ci/**', 'tests/**', .github/workflows/mirror-cores.yml]
   workflow_dispatch:
 permissions:
@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "简化主菜单，Snell 版本与兼容提示移至协议菜单。优化节点选择、状态显示和配置异常时的返回流程。" \
+              --notes "新增默认关闭的广告域名拦截。Rkit 节点共用 Peter Lowe 订阅，支持自定义来源和更新频率。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

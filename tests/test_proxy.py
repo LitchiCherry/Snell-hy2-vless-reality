@@ -18,11 +18,11 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","13","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","13","14","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
             diagnostics = [stack.enter_context(patch.object(m, name)) for name in
-                           ("timezone_menu", "return_route_test", "update_manager")]
+                           ("timezone_menu", "return_route_test", "ads_menu", "update_manager")]
             diagnostics[-1].return_value = False
             output = stack.enter_context(patch("builtins.print"))
             m.main()
@@ -34,9 +34,9 @@ class Regression(unittest.TestCase):
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
             self.assertEqual(menu.splitlines()[0], "1 Snell")
-            self.assertEqual(menu.splitlines()[-7:],
+            self.assertEqual(menu.splitlines()[-8:],
                              ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 时区设置",
-                              "11 检测回程路由", "12 更新本脚本", "13 卸载本脚本服务并删除所有节点", "0 退出"])
+                              "11 检测回程路由", "12 广告域名拦截", "13 更新本脚本", "14 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
@@ -91,7 +91,7 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m.sys, "argv", ["Rkit"]))
             stack.enter_context(patch.object(m.os, "umask"))
             stack.enter_context(patch.object(m, "open", return_value=lock))
-            stack.enter_context(patch.object(m, "menu_choice", return_value="12"))
+            stack.enter_context(patch.object(m, "menu_choice", return_value="13"))
             stack.enter_context(patch("builtins.print"))
             update = stack.enter_context(patch.object(m, "update_manager", return_value=True))
             self.assertTrue(m.main())
@@ -540,6 +540,24 @@ class Regression(unittest.TestCase):
             m.ipv6_egress_menu()
         apply.assert_not_called()
         output.assert_any_call("未完成：未输入有效规则。")
+
+    def test_ads_subscription_formats_and_default_off(self):
+        entries = m.parse_ad_subscription("! Title\n0.0.0.0 ads.example\n"
+                                          "payload:\n - '+.tracking.example'\nads.example")
+        self.assertEqual(entries, ["+.tracking.example", "ads.example"])
+        config = {"route": {"rules": [{"action": "resolve"}]}}
+        self.assertEqual(m.apply_ad_rules(config, {"enabled": False, "sources": {"test": entries}}),
+                         {"route": {"rules": [{"action": "resolve"}]}})
+        with self.assertRaises(m.Failure):
+            m.parse_ad_subscription("https://example.org/ad.js")
+
+    def test_ads_timer_does_not_download_when_disabled_or_not_due(self):
+        for state in (False, True):
+            with patch.object(m, "load_ads_policy", return_value={
+                "enabled": state, "hours": 24, "updated": 2000
+            }), patch.object(m.time, "time", return_value=3000), patch.object(m, "refresh_ads_policy") as refresh:
+                m.refresh_ads_if_due()
+                refresh.assert_not_called()
 
     def test_view_none_returns_to_parent(self):
         with patch.object(m,"prompt",return_value="2"), patch.object(m,"owned",return_value=False), patch(

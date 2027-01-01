@@ -270,6 +270,8 @@ def test_egress_policy(d):
         policy = {"local": m.parse_egress_rules(f"DOMAIN,{apple}\nDOMAIN,{v4_only}"), "sources": {}}
         hy_port = port(socket.SOCK_DGRAM)
         cfg = m.hy2_config({"port": hy_port, "listen": "127.0.0.1", "password": "fixture"}, d, policy)
+        m.apply_ad_rules(cfg, {"enabled": True, "sources": {
+            "fixture": ["ads.example", "+.tracking.example"]}})
         cfg["dns"]["servers"] = [{"type": "udp", "tag": "system", "server": "127.0.0.1", "server_port": dns.server_address[1]}]
         server = launch(d, "egress-server", cfg)
         cleanup.callback(stop, server)
@@ -282,8 +284,10 @@ def test_egress_policy(d):
                                    "certificate_path": str(d/"cert.pem")}}]})
         cleanup.callback(stop, client)
 
-        def request(name):
+        def request(name, host=None):
+            headers = ["-H", "Host: " + host] if host else []
             return subprocess.run(["curl", "-q", "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{local}",
+                                   *headers,
                                    "-fsS", "--max-time", "20", f"http://{name}:{v4.server_port}/pep/gcc"],
                                   capture_output=True, text=True)
 
@@ -292,15 +296,21 @@ def test_egress_policy(d):
             miss = request(other)
             failed = request(v4_only)
             literal = request(f"[{ipv6}]")
+            hidden_ad = request(ipv4, "ads.example")
             assert (hit.returncode, hit.stdout) == (0, "IPv6"), (hit.stderr, hit.stdout)
             assert (miss.returncode, miss.stdout) == (0, "IPv4"), (miss.stderr, miss.stdout)
             assert failed.returncode, "A-only whitelisted name used the wrong exit"
             assert literal.returncode, "Unlisted IPv6 literal used the IPv6 exit"
+            assert request("ads.example").returncode, "Proxy accepted a listed advertising hostname"
+            assert request("cdn.tracking.example").returncode, "Proxy accepted a listed advertising suffix"
+            assert hidden_ad.returncode, "The HTTP Host in an IP request bypassed blocking"
+            assert request(ipv4).stdout == "IPv4", "The shared IPv4 address was blocked"
         except Exception:
             for name in ("egress-server", "egress-client"):
                 print((d/(name+".log")).read_text(), file=sys.stderr)
             raise
         print("PASS: Apple GCC hostname used IPv6, other name used IPv4, and strict rejects held over real HY2")
+        print("PASS: ad hostname and sniffed HTTP Host blocked while shared IPv4 stayed reachable")
 
 
 if __name__=="__main__":main()
