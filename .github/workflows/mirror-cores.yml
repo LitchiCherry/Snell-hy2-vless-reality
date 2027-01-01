@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "主菜单新增「更新本脚本」。自动下载并校验最新版，更新成功后启动新版菜单。" \
+              --notes "简化主菜单，Snell 版本与兼容提示移至协议菜单。优化节点选择、状态显示和配置异常时的返回流程。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

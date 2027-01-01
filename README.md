@@ -2,7 +2,7 @@
 
 在 Linux VPS 上部署和管理 **Snell、Hysteria2、VLESS REALITY**。使用中文菜单，无需自有域名，安装后可直接查看 Mihomo 和 Loon 节点配置。
 
-[最新版 v2.2.26](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
+[最新版 v2.2.27](https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest) · [Ubuntu 兼容性测试](https://github.com/LitchiCherry/Snell-hy2-vless-reality/actions/workflows/ubuntu-compatibility.yml)
 
 ## 一键运行
 
@@ -17,7 +17,7 @@ url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/down
 本页对应版本的脚本摘要可用于单独核对。
 
 ```text
-b78ffd2782b519134864883b2abb85c8e6c77aee7b422048f8e4ca0ca4ee0778  proxy.py
+7ca75ca3adc15f4107b2e78b709a014d5a35dcb1e3664e3d44ff1c988fc729bd  proxy.py
 ```
 
 ## 运行环境
@@ -50,7 +50,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 主菜单 | 可以做什么 |
 | --- | --- |
 | 1–3 协议管理 | 安装、修改、启停、备份、恢复或删除对应节点。HY2 另有跳跃设置，Snell 可单独切换协议版本 |
-| 4 查看节点配置 | 选择节点后显示 Mihomo 和 Loon 配置，并退出菜单 |
+| 4 查看节点配置 | 只列出可以查看的节点。选择后显示 Mihomo 和 Loon 配置，并退出菜单 |
 | 5 BBR 加速管理 | 进入即显示状态，可开启或关闭 BBR，设置开机生效 |
 | 6 删除已部署节点 | 选择要删除的 Rkit 节点，停止服务并取消开机启动 |
 | 7 防火墙管理 | 查看 UFW 规则、本机监听和端口现状，添加或删除 UFW 放行 |
@@ -61,7 +61,7 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 12 更新本脚本 | 从 GitHub 下载并校验最新版，更新后自动打开新版菜单 |
 | 13 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
-主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
+主菜单状态栏显示协议、运行状态和监听端口。进入协议菜单可看到节点状态。Snell 版本和兼容说明在 Snell 菜单内查看。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
 
 ## IPv6 出口白名单
 

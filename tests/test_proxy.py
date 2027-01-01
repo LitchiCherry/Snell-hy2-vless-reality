@@ -33,6 +33,7 @@ class Regression(unittest.TestCase):
             menu = next(call.args[0] for call in output.call_args_list
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
+            self.assertEqual(menu.splitlines()[0], "1 Snell")
             self.assertEqual(menu.splitlines()[-7:],
                              ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 时区设置",
                               "11 检测回程路由", "12 更新本脚本", "13 卸载本脚本服务并删除所有节点", "0 退出"])
@@ -131,7 +132,7 @@ class Regression(unittest.TestCase):
         self.assertIn("Snell                  未安装",rendered[3])
         self.assertIn("Hysteria2              运行中（Rkit）  UDP 443",rendered[4])
 
-    def test_snell_status_shows_version_on_same_line(self):
+    def test_snell_main_status_omits_version(self):
         with patch.object(m,"owned",side_effect=lambda p:p=="snell"), patch.object(
             m,"old_owned",return_value=False
         ), patch.object(m,"read_meta",return_value={"port":444,"version":"5"}), patch.object(
@@ -139,8 +140,31 @@ class Regression(unittest.TestCase):
         ), patch.object(m,"ext",return_value=None), patch.object(m,"print_status_box") as box:
             m.status()
         rows=box.call_args.args[0]
-        self.assertIn(("Snell                  运行中（Rkit）  TCP 444 · V5","运行中"),rows)
+        self.assertIn(("Snell                  运行中（Rkit）  TCP 444","运行中"),rows)
         self.assertEqual(len(rows),4)
+
+    def test_snell_submenu_shows_protocol_version_and_compatibility(self):
+        with patch.object(m, "protocol_status", return_value=("运行中（Rkit）  TCP 444", "运行中", None)), patch.object(
+            m, "read_meta", return_value={"version": "5"}
+        ), patch.object(m, "menu_choice", return_value="0"), patch("builtins.print") as output:
+            m.menu_protocol("snell")
+        output.assert_any_call("当前协议版本：V5")
+        output.assert_any_call("Snell V5 兼容 V4 TCP，不支持 V5 QUIC。V6 请使用支持该版本的客户端。")
+
+    def test_status_keeps_other_protocols_visible_when_metadata_is_corrupt(self):
+        def owned(protocol):
+            if protocol == "snell":
+                raise ValueError("invalid JSON")
+            return protocol == "hy2"
+        with patch.object(m, "owned", side_effect=owned), patch.object(
+            m, "old_owned", return_value=False
+        ), patch.object(m, "read_meta", return_value={"port": 443}), patch.object(
+            m, "is_active", return_value=True
+        ), patch.object(m, "ext", return_value=None), patch.object(m, "print_status_box") as box:
+            m.status()
+        rows = box.call_args.args[0]
+        self.assertIn(("Snell                  状态无法读取", None), rows)
+        self.assertIn(("Hysteria2              运行中（Rkit）  UDP 443", "运行中"), rows)
 
     def test_hy2_status_shows_hopping_range_on_same_line(self):
         with patch.object(m, "owned", side_effect=lambda p: p == "hy2"), patch.object(
@@ -495,12 +519,34 @@ class Regression(unittest.TestCase):
         output.assert_any_call("8 设置 UDP 跳跃端口")
         hopping.assert_called_once_with()
 
+    def test_export_only_lists_available_protocols(self):
+        record = {"port": 443}
+        with patch.object(m, "owned", side_effect=lambda p: p == "hy2"), patch.object(
+            m, "read_meta", return_value=record
+        ), patch.object(m, "menu_choice", return_value="1") as selection, patch.object(
+            m, "export_nodes"
+        ) as export, patch("builtins.print") as output:
+            self.assertTrue(m.export_menu())
+        output.assert_any_call("1 Hysteria2")
+        self.assertEqual(list(selection.call_args.args[0]), [0, 1])
+        export.assert_called_once_with([("hy2", record)])
+
+    def test_blank_whitelist_input_does_not_apply_policy(self):
+        with patch.object(m, "load_egress_policy", return_value={"local": [], "sources": {}}), patch.object(
+            m, "menu_choice", side_effect=["2", "0"]
+        ), patch.object(m, "prompt", return_value=""), patch.object(
+            m, "apply_egress_policy"
+        ) as apply, patch("builtins.print") as output:
+            m.ipv6_egress_menu()
+        apply.assert_not_called()
+        output.assert_any_call("未完成：未输入有效规则。")
+
     def test_view_none_returns_to_parent(self):
         with patch.object(m,"prompt",return_value="2"), patch.object(m,"owned",return_value=False), patch(
             "builtins.print"
         ) as output:
             self.assertFalse(m.export_menu())
-        output.assert_any_call("没有已部署的 Rkit 节点配置。")
+        output.assert_any_call("没有可查看的 Rkit 节点配置。")
 
     def test_view_from_protocol_signals_main_to_exit(self):
         with patch.object(m,"prompt",return_value="2") as prompt, patch.object(m,"export_menu",return_value=True) as view:

@@ -27,7 +27,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.26"
+VERSION = "2.2.27"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 MANAGER_HEADER = b"#!/usr/bin/env python3\n# SHV-PROXY MANAGER\n"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
@@ -583,7 +583,10 @@ def load_egress_policy():
     path = egress_policy_path()
     if path.exists() or path.is_symlink():
         trusted_path(path)
-        return json.loads(path.read_text())
+        policy = json.loads(path.read_text())
+        if not isinstance(policy, dict) or not isinstance(policy.get("local"), list) or not isinstance(policy.get("sources"), dict):
+            raise Failure("IPv6 白名单数据格式无效。")
+        return policy
     return {"local": [], "sources": {}}
 
 
@@ -850,7 +853,12 @@ def ipv6_egress_menu():
     while True:
         menu_screen("IPv6 出口白名单")
         print("仅对 Rkit 节点转发的流量生效。默认走 IPv4，白名单内的目标走 IPv6。")
-        policy = load_egress_policy()
+        try:
+            policy = load_egress_policy()
+        except (Failure, OSError, ValueError) as error:
+            print(f"无法读取白名单：{error}")
+            menu_result()
+            return
         print(f"默认出口 IPv4 · 本地规则 {len(policy['local'])} 条 · 远程文件 {len(policy['sources'])} 个")
         print("1 查看白名单\n2 添加本地规则\n3 添加远程 Clash 规则文件\n4 刷新远程规则\n5 删除白名单条目\n0 返回上一级")
         choice = menu_choice("012345")
@@ -864,7 +872,10 @@ def ipv6_egress_menu():
                 rule = prompt("输入域名、IPv6 或一条 Clash 规则（0 取消）")
                 if rule == "0":
                     continue
-                for item in parse_egress_rules(rule):
+                entries = parse_egress_rules(rule)
+                if not entries:
+                    raise Failure("未输入有效规则。")
+                for item in entries:
                     if item not in policy["local"]:
                         policy["local"].append(item)
                 apply_egress_policy(policy)
@@ -1589,7 +1600,7 @@ def new_install(p):
     if owned(p): raise Failure("已安装，请选择修改或升级。")
     if old_owned(p):raise Failure("检测到旧版托管节点，请先处理原服务。")
     if ext(p): raise Failure("检测到外部已有服务，本脚本不会覆盖。可通过现有服务管理菜单查看及启停。")
-    if any(x.exists() for x in (cfgdir(p),bindir(p),unitpath(p))):
+    if any(x.exists() or x.is_symlink() for x in (cfgdir(p),bindir(p),unitpath(p))):
         raise Failure("检测到残留文件，为保护数据不覆盖，请人工核查。")
     version=version_select(p)
     if p=="hy2": need("openssl")
@@ -1629,7 +1640,7 @@ def new_install(p):
             install_unit(p)
             start_check(p)
             set_boot_start(service(p),True)
-        except Exception:
+        except (Exception, KeyboardInterrupt):
             run(["systemctl","disable","--now",service(p)],check=False)
             unitpath(p).unlink(missing_ok=True)
             shutil.rmtree(cfgdir(p),ignore_errors=True);shutil.rmtree(bindir(p),ignore_errors=True)
@@ -1684,7 +1695,7 @@ def modify(p):
         write(meta(p),jd(m));write(conf(p),config_text(p,m,cfgdir(p)))
         verify_config(p,binary(p),conf(p))
         if was:start_check(p)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         restore_snapshot(p,b,was,core_version=old["core_version"]);raise
     if old["port"]!=m["port"]:network_notice(p,m)
     print("配置已保存。需要更新客户端时，请选查看节点配置。")
@@ -1965,20 +1976,36 @@ def export_nodes(records):
 
 
 def export_menu(p=None):
-    if p is None:
-        menu_screen("查看节点配置")
-        print("1 Snell\n2 HY2\n3 VLESS REALITY\n4 全部已部署节点\n0 返回上一级")
-        choice = menu_choice("01234","选择节点")
-        if choice=="0":
-            return False
-        protocols = tuple(PROTO) if choice=="4" else (tuple(PROTO)[int(choice)-1],)
-    else:
-        protocols = (p,)
-    records = [(protocol,read_meta(protocol)) for protocol in protocols if owned(protocol)]
+    protocols = (p,) if p is not None else tuple(PROTO)
+    records = []
+    unreadable = []
+    for protocol in protocols:
+        try:
+            if owned(protocol):
+                records.append((protocol, read_meta(protocol)))
+        except (Failure, OSError, ValueError, KeyError, TypeError):
+            unreadable.append(PROTO[protocol])
     if not records:
-        print("没有已部署的 Rkit 节点配置。")
+        if unreadable:
+            print("配置无法读取：" + "、".join(unreadable))
+        print("没有可查看的 Rkit 节点配置。")
         menu_result()
         return False
+    if p is None:
+        menu_screen("查看节点配置")
+        if unreadable:
+            print("已跳过无法读取的节点：" + "、".join(unreadable))
+        for index, (protocol, _) in enumerate(records, 1):
+            print(f"{index} {PROTO[protocol]}")
+        all_option = len(records) + 1
+        if len(records) > 1:
+            print(f"{all_option} 全部已部署节点")
+        print("0 返回上一级")
+        option = int(menu_choice(range(all_option + int(len(records) > 1)), "选择节点"))
+        if option == 0:
+            return False
+        if option < all_option:
+            records = [records[option-1]]
     menu_screen("节点配置")
     export_nodes(records)
     return True
@@ -2128,7 +2155,7 @@ def set_hopping():
         else:apply_hop(remove=True)
         write(meta(p),jd(m))
         if was:start_check(p)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         restore_snapshot(p,b,was,core_version=m["core_version"]);raise
     network_notice(p,m)
     if m.get("hop"):
@@ -2255,40 +2282,42 @@ def print_status_box(rows):
     print("└"+line+"┘")
 
 
+def protocol_status(p):
+    try:
+        managed = owned(p)
+        if managed or old_owned(p):
+            node = read_meta(p)
+            state = "运行中" if is_active(service(p)) else "已停止"
+            transport = "UDP" if p == "hy2" else "TCP"
+            port = validate_port(node["port"])
+            suffix = ""
+            if p == "hy2" and node.get("hop"):
+                lo, hi = map(validate_port, node["hop"])
+                suffix = f" · 跳跃 {lo}–{hi}"
+            if managed:
+                return f"{state}（Rkit）  {transport} {port}{suffix}", state, None
+            return f"{state}（旧版托管）  {transport} {port}", state, "请用原版本管理"
+        if external := ext(p):
+            unit = external[0]
+            state = "运行中" if is_active(unit) else "已停止"
+            return f"{state}（外部服务）", state, f"服务 {unit}"
+        if any(path.exists() or path.is_symlink() for path in (unitpath(p), cfgdir(p), bindir(p))):
+            state = "仍在运行" if is_active(service(p)) else "已停止"
+            return f"安装残留（{state}）", state, None
+    except (Failure, OSError, ValueError, KeyError, TypeError):
+        return "状态无法读取", None, "请检查节点配置和服务状态。"
+    return "未安装", None, None
+
+
 def status():
     rows = [("协议状态", None)]
     for protocol, name in PROTO.items():
-        label = f"{name:<22}"
-        detail = None
-        if owned(protocol):
-            node = read_meta(protocol)
-            state = "运行中" if is_active(service(protocol)) else "已停止"
-            transport = "UDP" if protocol == "hy2" else "TCP"
-            suffix = f" · V{node['version']}" if protocol == "snell" else ""
-            if protocol == "hy2" and node.get("hop"):
-                lo, hi = node["hop"]
-                suffix = f" · 跳跃 {lo}–{hi}"
-            rows.append((f"{label} {state}（Rkit）  {transport} {node['port']}{suffix}",state))
-        elif old_owned(protocol):
-            node = read_meta(protocol)
-            state = "运行中" if is_active(service(protocol)) else "已停止"
-            transport = "UDP" if protocol == "hy2" else "TCP"
-            rows.append((f"{label} {state}（旧版托管）  {transport} {node['port']}",state))
-            detail = "请用原版本管理"
-        elif external := ext(protocol):
-            unit = external[0]
-            state = "运行中" if is_active(unit) else "已停止"
-            rows.append((f"{label} {state}（外部服务）",state))
-            detail = f"服务 {unit}"
-        elif unitpath(protocol).exists() or cfgdir(protocol).exists() or bindir(protocol).exists():
-            state = "仍在运行" if is_active(service(protocol)) else "已停止"
-            rows.append((f"{label} 安装残留（{state}）",state))
-        else:
-            rows.append((f"{label} 未安装",None))
+        text, state, detail = protocol_status(protocol)
+        rows.append((f"{name:<22} {text}", state))
         if detail:
-            rows.append((f"{'':23}{detail}",None))
+            rows.append((f"{'':23}{detail}", None))
         if (ROOT/f".network-{protocol}.error").exists():
-            rows.append((f"{'':23}网络规则同步失败，可在协议菜单重试。",None))
+            rows.append((f"{'':23}网络规则同步失败，可在协议菜单重试。", None))
     print_status_box(rows)
 
 
@@ -2302,11 +2331,12 @@ def action(p):
         if k=="0":
             return
         try:
-            cmd={"1":"start","2":"stop","3":"restart"}
+            cmd={"1":("start","启动"),"2":("stop","停止"),"3":("restart","重启")}
             if k in cmd:
-                if not confirm(cmd[k]+" "+u):
+                operation, label = cmd[k]
+                if not confirm(f"确认{label} {PROTO[p]} 服务（{u}）？"):
                     continue
-                run(["systemctl",cmd[k],u])
+                run(["systemctl",operation,u])
                 if k in ("1","3") and not is_active(u):raise Failure("启动失败，查看日志。")
                 print("服务运行中。" if is_active(u) else "服务已停止。")
             elif k=="4":
@@ -2348,7 +2378,7 @@ def restore_menu(p):
     try:
         restore_snapshot(p,d,was)
         if not installed:set_boot_start(service(p),True)
-    except Exception:
+    except (Exception, KeyboardInterrupt):
         if undo:restore_snapshot(p,undo,was,core_version=previous_version)
         else:
             run(["systemctl","disable","--now",service(p)],check=False)
@@ -2360,6 +2390,17 @@ def restore_menu(p):
 def menu_protocol(p):
     while True:
         menu_screen(PROTO[p])
+        text, _, detail = protocol_status(p)
+        print(f"节点状态：{text}")
+        if detail:
+            print(detail)
+        if p == "snell":
+            print("Snell V5 兼容 V4 TCP，不支持 V5 QUIC。V6 请使用支持该版本的客户端。")
+            if "（Rkit）" in text:
+                try:
+                    print(f"当前协议版本：V{snell_version(read_meta(p))}")
+                except (Failure, OSError, ValueError, KeyError, TypeError):
+                    print("当前协议版本无法读取。")
         print("1 安装\n2 查看节点配置\n3 修改配置\n4 服务与日志\n5 备份\n6 恢复\n7 删除节点配置")
         if p=="hy2":
             print("8 设置 UDP 跳跃端口")
@@ -2693,7 +2734,7 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 更新本脚本\n13 卸载本脚本服务并删除所有节点\n0 退出")
+            print("1 Snell\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 更新本脚本\n13 卸载本脚本服务并删除所有节点\n0 退出")
             k=menu_choice(range(14))
             if k=="0":return
             if k in ("1","2","3"):
