@@ -6,13 +6,19 @@
 
 ## 一键运行
 
-登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
+登录 VPS 后，以 root 执行。每次执行都会下载 GitHub 上当前最新版的脚本和校验值，校验通过后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.25/proxy.py -o proxy.py && echo '5594abe97515509e87fefee02aac9ffd54d2bce9fe95d996cdffa2f82e4f0308  proxy.py' | sha256sum -c - && python3 -I proxy.py
+url=https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/latest/download; curl -fsSL "$url/proxy.py" -o proxy.py && curl -fsSL "$url/SHA256SUMS" | grep -E '^[0-9a-f]{64}  proxy[.]py$' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
+
+本页对应版本的脚本摘要可用于单独核对。
+
+```text
+5594abe97515509e87fefee02aac9ffd54d2bce9fe95d996cdffa2f82e4f0308  proxy.py
+```
 
 ## 运行环境
 
