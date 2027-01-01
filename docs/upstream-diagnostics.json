@@ -1,0 +1,138 @@
+{
+  "route": {
+    "original_entrypoint": "https://git.io/autobesttrace",
+    "upstream_commit": "35641af0ef01f4eb99f9fcb228505c60a55fc6e0",
+    "upstream_branch": "master",
+    "upstream_repo": "flyzy2005/shell",
+    "local_implementation": {
+      "path": "proxy.py",
+      "function": "return_route_test"
+    },
+    "audited_assets": [
+      {
+        "path": "autoBestTrace.sh",
+        "original_url": "https://raw.githubusercontent.com/flyzy2005/shell/master/autoBestTrace.sh",
+        "pinned_url": "https://raw.githubusercontent.com/flyzy2005/shell/35641af0ef01f4eb99f9fcb228505c60a55fc6e0/autoBestTrace.sh",
+        "sha256": "221188efc6bb8fdb55df5a2b56ea4e918a5fe7cb4997375134cb50a7e3f66c0d",
+        "bytes": 848,
+        "used_at_runtime": false
+      },
+      {
+        "path": "besttrace2021",
+        "original_url": "https://raw.githubusercontent.com/flyzy2005/shell/master/besttrace2021",
+        "pinned_url": "https://raw.githubusercontent.com/flyzy2005/shell/35641af0ef01f4eb99f9fcb228505c60a55fc6e0/besttrace2021",
+        "sha256": "2ab037bc7cf5bf1e1f42181514ceb06c7612905285b323e12f493fb5fd7e23d4",
+        "bytes": 9642256,
+        "used_at_runtime": false
+      },
+      {
+        "path": "besttrace32",
+        "original_url": "https://raw.githubusercontent.com/flyzy2005/shell/master/besttrace32",
+        "pinned_url": "https://raw.githubusercontent.com/flyzy2005/shell/35641af0ef01f4eb99f9fcb228505c60a55fc6e0/besttrace32",
+        "sha256": "eaddd52067fb189fdea46b95473f9e3ee6183caba03aab189fca6599824401a1",
+        "bytes": 7892485,
+        "used_at_runtime": false
+      }
+    ]
+  },
+  "media": {
+    "original_entrypoint": "https://check.unlock.media",
+    "upstream_commit": "b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844",
+    "upstream_branch": "main",
+    "upstream_repo": "lmc999/RegionRestrictionCheck",
+    "local_implementation": {
+      "path": "proxy.py",
+      "function": "media_unlock_test"
+    },
+    "audited_assets": [
+      {
+        "path": "check.sh",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/check.sh",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/check.sh",
+        "sha256": "9c0ec7f81a39743c91df9636924f7b308b96fbc038b84b95040d6eb48f8da8cd",
+        "bytes": 300532,
+        "used_at_runtime": false
+      },
+      {
+        "path": "cookies",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/cookies",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/cookies",
+        "sha256": "8d05deb991fd5a094b4971b389bdd24c1c86c462dfb45dd3aa4befe77b34616f",
+        "bytes": 19900,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/IATACode.txt",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/IATACode.txt",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/IATACode.txt",
+        "sha256": "18958f5c2d0ff49e4b7b3d2e174e8f3289c31e55d825c35e7495d9567cbe06aa",
+        "bytes": 42249,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/IATACode2.txt",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/IATACode2.txt",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/IATACode2.txt",
+        "sha256": "3089fff8a4f87e2455c571cd9e748e1cacd862a8b08ed392bf95affdabb1df71",
+        "bytes": 135241,
+        "used_at_runtime": false
+      },
+      {
+        "path": "binary/ins_amd64",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/binary/ins_amd64",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/binary/ins_amd64",
+        "sha256": "83a60312612e58f4cf875c962507ba035ab4eaef3387271265e34108c7bad247",
+        "bytes": 2017840,
+        "used_at_runtime": false
+      },
+      {
+        "path": "binary/ins_arm64",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/binary/ins_arm64",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/binary/ins_arm64",
+        "sha256": "6b1a3060477401da2f2d6fd81ec7220d1ecaf5160345eb6f94ff51eabb3f9abd",
+        "bytes": 1853644,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/AD/ADEN",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/AD/ADEN",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/AD/ADEN",
+        "sha256": "09209fa8d0d43f6c2378d5e561d8f6da6571b3a06389ca2463c7a3aa30bcb6e6",
+        "bytes": 943,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/AD/ADKR",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/AD/ADKR",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/AD/ADKR",
+        "sha256": "03f8d0bb5db2a92f2eb144813588c4d071519bb5edb47b22eb95affdd50cec8c",
+        "bytes": 1102,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/AD/ADJP",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/AD/ADJP",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/AD/ADJP",
+        "sha256": "f7f76449ea61574309dee51330fa2247ac02fb8449049cc9960a3036bdb96632",
+        "bytes": 750,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/AD/AD1",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/AD/AD1",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/AD/AD1",
+        "sha256": "2e1e2cf90d1f8400bd0ef6944c98f12de6016213b9123b261bcb73aa5344b966",
+        "bytes": 793,
+        "used_at_runtime": false
+      },
+      {
+        "path": "reference/AD/AD2",
+        "original_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/main/reference/AD/AD2",
+        "pinned_url": "https://raw.githubusercontent.com/lmc999/RegionRestrictionCheck/b6d4a6f9a87fc6eae6d3e62d0092ececcec8e844/reference/AD/AD2",
+        "sha256": "97aae7e095137e7f2514beb1148d37ab66a336c5e6cc4d6741d46bfcc559d6ff",
+        "bytes": 711,
+        "used_at_runtime": false
+      }
+    ]
+  }
+}

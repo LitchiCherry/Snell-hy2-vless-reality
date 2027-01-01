@@ -9,7 +9,7 @@
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo 'be785116e263782b0e02bfd52f2ba61c3125435018c5b6d422b0c6932e024edf  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo '7bb96e44375c0cb948cc09be2b006d50e34faa100972fce10631d295abe5e8f3  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -50,7 +50,10 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 | 7 防火墙管理 | 查看 UFW 规则、本机监听和端口现状，添加或删除 UFW 放行 |
 | 8 sing-box 核心管理 | 检查所有节点并统一更新，或清理旧核心缓存 |
 | 9 IPv6 出口白名单 | 添加本地规则、导入或刷新远程规则文件 |
-| 10 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
+| 10 时区设置 | 查看当前时区，按需设为北京时间 |
+| 11 检测回程路由 | 从 VPS 追踪到电信、联通、移动和教育网的八个目标 |
+| 12 解锁查询 | 用 IPv4 查询 Apple GCC 和常见流媒体公开页面 |
+| 13 卸载本脚本服务并删除所有节点 | 两次确认后删除 Rkit 快捷命令和托管节点，保留备份 |
 
 主菜单状态栏显示协议、运行状态和监听端口。HY2 设置了端口跳跃时，跳跃范围显示在主端口旁边。
 
@@ -63,6 +66,12 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 远程文件使用 HTTPS 直链，可选 Clash `classical`、`domain`、`ipcidr` 的文本或 `payload:` 列表格式。支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`DOMAIN-REGEX` 和 IPv6 CIDR。规则里的策略名只作为 Clash 兼容字段。菜单 **4 刷新远程规则** 会重新下载，失败时保留上次应用的规则。
 
 可用 `sudo Rkit --test-ipv6-egress` 测试公网 Apple GCC 和未列入白名单的 IPv4 请求。测试使用临时本地代理。
+
+## 时区与网络检测
+
+在 **10 时区设置** 可设置 `Asia/Shanghai`。**11 检测回程路由** 需要系统安装 `traceroute` 或 `tracepath`。**12 解锁查询** 用 IPv4 请求 Apple GCC、YouTube Premium、Netflix 样本片库页、Disney+ 和 ChatGPT。公开页面可访问时，仍需用自己的账号确认播放权限。
+
+诊断代码随 Rkit 分发。原始工具、引用文件和后续更新的对比依据见 [资源审查](docs/RESOURCE_AUDIT.md)。
 
 ## 下载与维护
 

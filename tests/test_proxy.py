@@ -17,18 +17,23 @@ class Regression(unittest.TestCase):
             stack.enter_context(patch.object(m,"open",return_value=stack.enter_context(tempfile.TemporaryFile())))
             for obj,key,val in [(m.sys,"argv",["proxy.py"]),(m.os,"umask",None),(m,"root_required",None),(m,"status",None)]:
                 stack.enter_context(patch.object(obj,key) if val is None else patch.object(obj,key,val))
-            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","4"]))
+            stack.enter_context(patch.object(m,"prompt",side_effect=["bad","5","8","0","9","0","10","11","12","13","4"]))
             export=stack.enter_context(patch.object(m,"export_menu",return_value=True))
             uninstall = stack.enter_context(patch.object(m, "uninstall_rkit", return_value=False))
+            diagnostics = [stack.enter_context(patch.object(m, name)) for name in
+                           ("timezone_menu", "return_route_test", "media_unlock_test")]
             output = stack.enter_context(patch("builtins.print"))
             m.main()
             export.assert_called_once()
             uninstall.assert_called_once_with()
+            for action in diagnostics:
+                action.assert_called_once_with()
             menu = next(call.args[0] for call in output.call_args_list
                         if call.args and isinstance(call.args[0], str)
                         and call.args[0].startswith("1 Snell"))
-            self.assertEqual(menu.splitlines()[-4:],
-                             ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 卸载本脚本服务并删除所有节点", "0 退出"])
+            self.assertEqual(menu.splitlines()[-7:],
+                             ["8 sing-box 核心管理", "9 IPv6 出口白名单", "10 时区设置",
+                              "11 检测回程路由", "12 解锁查询", "13 卸载本脚本服务并删除所有节点", "0 退出"])
             self.assertEqual(target.read_bytes(),Path(m.__file__).read_bytes())
             self.assertEqual(target.stat().st_mode & 0o777,0o755)
             with patch.object(m,"copy") as copy:
@@ -105,6 +110,42 @@ class Regression(unittest.TestCase):
             with patch.object(m,"prompt",return_value=answer) as prompt:
                 self.assertEqual(m.confirm("继续？"),expected)
                 prompt.assert_called_once_with("继续？ [y/n]")
+
+    def test_timezone_menu_checks_the_effective_timezone(self):
+        get = ["timedatectl", "show", "--property=Timezone", "--value"]
+        with patch.object(m, "menu_choice", side_effect=["1", "0"]), patch.object(
+            m, "confirm", return_value=True
+        ), patch.object(m, "menu_result"), patch(
+            "builtins.print"
+        ), patch.object(m, "run", side_effect=[
+            SimpleNamespace(stdout="UTC"), None, SimpleNamespace(stdout="Asia/Shanghai"),
+            SimpleNamespace(stdout="Asia/Shanghai")
+        ]) as run:
+            m.timezone_menu()
+        self.assertEqual([args.args[0] for args in run.call_args_list],
+                         [get, ["timedatectl", "set-timezone", "Asia/Shanghai"], get, get])
+
+    def test_return_route_uses_only_local_traceroute(self):
+        with patch.object(m.shutil, "which", return_value="/usr/bin/traceroute"), patch(
+            "builtins.print"
+        ), patch.object(m, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            m.return_route_test()
+        self.assertEqual(run.call_count, 8)
+        for invocation in run.call_args_list:
+            command = invocation.args[0]
+            self.assertEqual(command[:3], ["traceroute", "-4", "-n"])
+            self.assertTrue(m.ipaddress.IPv4Address(command[-1]).is_global)
+
+    def test_public_media_pages_are_not_reported_as_account_unlocks(self):
+        with patch.object(m, "need"), patch.object(
+            m, "ipv4_probe", side_effect=[("200", "US"), ("200", "Premium is not available in your country"),
+                                         ("404", ""), ("200", ""), ("403", "")]
+        ), patch("builtins.print") as output:
+            m.media_unlock_test()
+        output.assert_any_call("Apple GCC：US", flush=True)
+        output.assert_any_call("YouTube Premium：页面提示当地未开放 Premium", flush=True)
+        output.assert_any_call("Netflix 片库页面：样本片库页面不可用（HTTP 404）", flush=True)
+        output.assert_any_call("Disney+ 公开页面：HTTP 200", flush=True)
 
     def test_core_cleanup_requires_two_explicit_confirmations(self):
         with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:

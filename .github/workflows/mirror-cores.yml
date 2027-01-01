@@ -92,8 +92,8 @@ jobs:
           version="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' proxy.py)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           package="Rkit-v$version"
-          mkdir -p "$package/ci" "$package/tests"
-          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py ci/build-core.sh ci/compile-core.sh tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
+          mkdir -p "$package/ci" "$package/tests" "$package/docs"
+          for f in README.md THIRD_PARTY_NOTICES assets.lock.json proxy.py ci/build-core.sh ci/compile-core.sh docs/RESOURCE_AUDIT.md docs/upstream-diagnostics.json tests/{test_proxy,test_firewall,integration,systemd_smoke}.py; do
             gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/contents/$f?ref=$GITHUB_SHA" > "$package/$f"
             test -s "$package/$f"
           done
@@ -191,7 +191,7 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "新增 IPv6 出口白名单。默认 IPv4，使用 Clash 风格本地规则和 HTTPS 远程规则文件管理 IPv6 目标。" \
+              --notes "新增 IPv6 出口白名单、北京时间设置、回程路由和 IPv4 解锁查询。资源审查随发布包提供。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager

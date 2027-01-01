@@ -2525,6 +2525,87 @@ def bbr_menu():
         menu_result()
 
 
+def timezone_menu():
+    zone = "Asia/Shanghai"
+    while True:
+        menu_screen("时区设置")
+        current = run(["timedatectl", "show", "--property=Timezone", "--value"]).stdout.strip()
+        print(f"当前时区：{current}")
+        print(f"1 设为北京时间（{zone}）\n0 返回上一级")
+        if menu_choice("01") == "0":
+            return
+        if current != zone and confirm(f"将本机时区改为 {zone}？"):
+            run(["timedatectl", "set-timezone", zone])
+            if run(["timedatectl", "show", "--property=Timezone", "--value"]).stdout.strip() != zone:
+                raise Failure("系统未应用新时区。")
+            print(f"时区已设为 {zone}。")
+            menu_result()
+
+
+def return_route_test():
+    targets = (
+        ("广州电信", "14.215.116.1"), ("上海电信", "202.96.209.133"),
+        ("厦门电信", "117.28.254.129"), ("重庆联通", "113.207.25.138"),
+        ("成都联通", "119.6.6.6"), ("上海移动", "120.204.197.126"),
+        ("成都移动", "183.221.253.100"), ("成都教育网", "202.112.14.151"),
+    )
+    tracepath = not shutil.which("traceroute")
+    if tracepath and not shutil.which("tracepath"):
+        raise Failure("缺少 traceroute 或 tracepath，请通过系统包管理器安装后重试。")
+    print("从本机追踪到以下 IPv4 目标。星号表示该跳未回应探测。", flush=True)
+    for name, target in targets:
+        print(f"\n{name}  {target}", flush=True)
+        command = (["tracepath", "-4", "-n", "-m", "24", target] if tracepath else
+                   ["traceroute", "-4", "-n", "-q", "1", "-w", "1", "-m", "24", target])
+        try:
+            result = run(command, capture=False, check=False, timeout=35)
+        except Failure as error:
+            print(error)
+            continue
+        if result.returncode:
+            print(f"{name}：探测未完成。")
+
+
+def ipv4_probe(url):
+    with tempfile.TemporaryDirectory() as directory:
+        body = Path(directory) / "body"
+        result = run(["curl", "-q", "-4", "--noproxy", "*", "--proto", "=https", "-sS",
+                      "--connect-timeout", "5", "--max-time", "12", "--max-filesize", "2097152",
+                      "-H", "Accept-Language: en-US,en;q=0.9", "-o", body, "-w", "%{http_code}", url],
+                     check=False, timeout=15)
+        if result.returncode or not re.fullmatch(r"[1-5]\d{2}", result.stdout):
+            return "", ""
+        return result.stdout, body.read_text(errors="replace")
+
+
+def media_unlock_test():
+    need("curl")
+    print("使用 VPS 的 IPv4 出口检测公开页面。网站可访问与账号能否播放需分别验证。", flush=True)
+    probes = (
+        ("Apple GCC", "https://gspe1-ssl.ls.apple.com/pep/gcc"),
+        ("YouTube Premium", "https://www.youtube.com/premium"),
+        ("Netflix 片库页面", "https://www.netflix.com/title/70143836"),
+        ("Disney+ 公开页面", "https://www.disneyplus.com/"),
+        ("ChatGPT 公开页面", "https://chatgpt.com/"),
+    )
+    for name, url in probes:
+        try:
+            code, body = ipv4_probe(url)
+        except Failure:
+            code, body = "", ""
+        if not code:
+            outcome = "请求失败"
+        elif name == "Apple GCC" and code == "200" and re.fullmatch(r"[A-Z]{2}", body.strip()):
+            outcome = body.strip()
+        elif name == "YouTube Premium" and "premium is not available in your country" in body.lower():
+            outcome = "页面提示当地未开放 Premium"
+        elif name == "Netflix 片库页面" and code == "404":
+            outcome = "样本片库页面不可用（HTTP 404）"
+        else:
+            outcome = f"HTTP {code}"
+        print(f"{name}：{outcome}", flush=True)
+
+
 def main():
     parser=argparse.ArgumentParser(description="Snell / HY2 / VLESS REALITY 独立三协议管理")
     parser.add_argument("--status",action="store_true");parser.add_argument("--apply-hopping",action="store_true")
@@ -2557,8 +2638,8 @@ def main():
             print()
             status()
             print("\n操作菜单")
-            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 卸载本脚本服务并删除所有节点\n0 退出")
-            k=menu_choice(range(11))
+            print("1 Snell V5/V6（V5 兼容 V4，不支持 V5 QUIC）\n2 Hysteria2\n3 VLESS REALITY\n4 查看节点配置（Mihomo / Loon）\n5 BBR 加速管理\n6 删除已部署节点\n7 防火墙管理\n8 sing-box 核心管理\n9 IPv6 出口白名单\n10 时区设置\n11 检测回程路由\n12 解锁查询\n13 卸载本脚本服务并删除所有节点\n0 退出")
+            k=menu_choice(range(14))
             if k=="0":return
             if k in ("1","2","3"):
                 if menu_protocol(tuple(PROTO)[int(k)-1]):return
@@ -2566,11 +2647,20 @@ def main():
             elif k=="7":firewall_menu()
             elif k=="8":core_menu()
             elif k=="9":ipv6_egress_menu()
-            elif k in ("4","6","10"):
+            elif k in ("4","6","10","11","12","13"):
                 try:
                     if k=="4":
                         if export_menu():return
                     elif k=="6":cleanup_menu()
+                    elif k=="10":timezone_menu()
+                    elif k=="11":
+                        menu_screen("检测回程路由")
+                        return_route_test()
+                        menu_result()
+                    elif k=="12":
+                        menu_screen("解锁查询")
+                        media_unlock_test()
+                        menu_result()
                     elif uninstall_rkit():return
                 except Cancelled:
                     continue
