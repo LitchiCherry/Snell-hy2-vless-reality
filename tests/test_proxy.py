@@ -632,6 +632,34 @@ class Regression(unittest.TestCase):
             with self.subTest(text=text), self.assertRaises(m.Failure):
                 m.parse_egress_rules(text)
 
+    def test_egress_apply_migrates_old_configuration_and_rolls_back_on_failure(self):
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            for key in ("ROOT", "BIN", "UNIT"):
+                stack.enter_context(patch.object(m, key, root/key))
+            for key in ("trusted_path", "check_ipv6_egress", "verify_config"):
+                stack.enter_context(patch.object(m, key))
+            stack.enter_context(patch.object(m, "confirm", return_value=True))
+            stack.enter_context(patch.object(m, "is_active", return_value=True))
+            restart = stack.enter_context(patch.object(m, "start_check"))
+            state = {"backend": "sing-box", "core_version": m.CORE_VERSION, "version": "5",
+                     "port": 43000, "password": "abcdefghijklmnop"}
+            m.write(m.meta("snell"), m.jd(state))
+            m.write(m.binary("snell"), b"installed")
+            m.write(m.unitpath("snell"), m.service_text("snell"))
+            previous = m.jd(m.legacy_egress_config(json.loads(m.config_text("snell", state, m.cfgdir("snell")))))
+            m.write(m.conf("snell"), previous)
+            policy = {"local": m.parse_egress_rules("DOMAIN,gspe1-ssl.ls.apple.com"), "sources": {}}
+            restart.side_effect = [m.Failure("restart failed"), None]
+            with self.assertRaisesRegex(m.Failure, "restart failed"):
+                m.apply_egress_policy(policy)
+            self.assertEqual(m.conf("snell").read_text(), previous)
+            self.assertFalse(m.egress_policy_path().exists())
+            restart.side_effect = None
+            m.apply_egress_policy(policy)
+            self.assertEqual(m.load_egress_policy(), policy)
+            self.assertIn("ipv6-whitelist", m.conf("snell").read_text())
+
     def test_private_route(self):
         c=m.sb_config({},dict(clients=["192.0.2.1/32"]))
         rules=c["route"]["rules"]

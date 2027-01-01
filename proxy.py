@@ -693,6 +693,63 @@ def legacy_egress_config(config):
     return config
 
 
+def test_ipv6_egress():
+    """Check live routing with a temporary loopback proxy and the pinned core."""
+    need("curl")
+    check_ipv6_egress()
+    apple = "https://gspe1-ssl.ls.apple.com/pep/gcc"
+    direct = run(["curl", "-q", "-6", "--proxy", "", "--noproxy", "*", "--http1.1",
+                  "-fsS", "--max-time", "15", "-w", "\n%{local_ip}", apple])
+    code, address = direct.stdout.strip().rsplit("\n", 1)
+    source = ipaddress.IPv6Address(address)
+    if source.ipv4_mapped or not source.is_global or not re.fullmatch(r"[A-Z]{2}", code):
+        raise Failure("未从本机公网 IPv6 直接取得 Apple GCC。")
+    policy = {"local": parse_egress_rules("DOMAIN,gspe1-ssl.ls.apple.com"), "sources": {}}
+    with tempfile.TemporaryDirectory() as directory:
+        work = Path(directory)
+        candidate = work / "sing-box"
+        stage_binary("hy2", CORE_VERSION, candidate)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        config = sb_config({"type":"socks", "listen":"127.0.0.1", "listen_port":port}, {}, policy)
+        config["log"] = {"level": "info", "output": str(work/"routing.log")}
+        path = work / "test.json"
+        write(path, jd(config))
+        verify_config("hy2", candidate, path)
+        with subprocess.Popen([candidate, "run", "-c", path], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL) as proc:
+            try:
+                for _ in range(50):
+                    if proc.poll() is not None:
+                        raise Failure("临时出口测试服务未能启动。")
+                    try:
+                        with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    raise Failure("临时出口测试服务启动超时。")
+                curl = ["curl", "-q", "--noproxy", "", "--socks5-hostname", f"127.0.0.1:{port}",
+                        "--http1.1", "-fsS", "--max-time", "15"]
+                via = run([*curl, apple]).stdout.strip()
+                normal = ipaddress.IPv4Address(run([*curl, "https://api64.ipify.org"]).stdout.strip())
+                if via != code:
+                    raise Failure(f"Apple GCC 直连 IPv6 为 {code}，通过白名单为 {via}。")
+                log = (work/"routing.log").read_text()
+                if not any("outbound/direct[ipv6-whitelist]" in line and "gspe1-ssl.ls.apple.com" in line
+                           for line in log.splitlines()):
+                    raise Failure("未确认 Apple GCC 命中 IPv6 出口。")
+                print(f"Apple GCC {via}，命中 IPv6 出口；未列入白名单的探测站返回 IPv4 {normal}。")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+
+
 def check_ipv6_egress():
     need("ip")
     result = run(["ip", "-6", "-j", "route", "get", "2606:4700:4700::1111"], check=False)
@@ -2475,8 +2532,12 @@ def main():
     mode=parser.add_mutually_exclusive_group()
     mode.add_argument("--network-up",choices=PROTO)
     mode.add_argument("--network-down",choices=PROTO)
+    mode.add_argument("--test-ipv6-egress", action="store_true")
     a=parser.parse_args();os.umask(0o077)
     root_required()
+    if a.test_ipv6_egress:
+        test_ipv6_egress()
+        return
     if a.network_up or a.network_down:
         network_hook(a.network_up or a.network_down, bool(a.network_up))
         return

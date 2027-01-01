@@ -9,7 +9,7 @@
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo 'b0f69f7601ad55b8428186cdc903a6fc663d6ba4acaa8efb73585b9f9daf4a5e  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo '38f35cbfe0016af773b87ff115e20831145cf13cbbdd4e12ce875c18f6227081  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
@@ -61,6 +61,8 @@ Ubuntu 24.10、25.04 和 25.10 已结束官方维护。新部署可以选择 24.
 例如选择 **2 添加本地规则**，输入 `DOMAIN,gspe1-ssl.ls.apple.com`。应用前检查当前网卡、IPv6 路由与源地址。应用会校验所有 Rkit 节点的配置并重启有改动的服务；失败时恢复原配置。清单和生成后的节点配置都保存在本机。更新管理脚本后，已有节点会在首次保存白名单时应用该出口策略。
 
 远程文件使用 HTTPS 直链，可选 Clash `classical`、`domain`、`ipcidr` 的文本或 `payload:` 列表格式。支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`DOMAIN-REGEX` 和 IPv6 CIDR。规则里的策略名只作为 Clash 兼容字段。菜单 **4 刷新远程规则** 会重新下载，失败时保留上次应用的规则。
+
+可用 `sudo Rkit --test-ipv6-egress` 测试公网 Apple GCC 和未列入白名单的 IPv4 请求。测试使用临时本地代理。
 
 ## 下载与维护
 
