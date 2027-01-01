@@ -191,10 +191,27 @@ jobs:
           if ! gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
             gh release create "$tag" --repo "$repo" --target "$GITHUB_SHA" --latest \
               --title "Rkit $tag" \
-              --notes "主菜单统一更新 sing-box 核心。升级前逐节点检查配置，遇到不兼容时提示对应节点和可识别的字段。升级失败时恢复受影响的节点。" \
+              --notes "HY2 状态栏显示 UDP 跳跃范围。增加 Ubuntu 24.04 至 26.10 兼容性测试，更新项目首页。" \
               proxy.py SHA256SUMS "Rkit-$tag.tar.gz"
           fi
           mkdir ../published-manager
           gh release download "$tag" --repo "$repo" --pattern proxy.py --pattern SHA256SUMS --pattern "Rkit-$tag.tar.gz" --dir ../published-manager
           cmp SHA256SUMS ../published-manager/SHA256SUMS
           (cd ../published-manager && sha256sum -c SHA256SUMS)
+      - name: Remove superseded management releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^VERSION = "\([0-9.]*\)"$/\1/p' release/proxy.py)"
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          test "$latest" = "v$version"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -rs --arg latest "$latest" '
+            def semver: ltrimstr("v") | split(".") | map(tonumber);
+            add[] | select(.draft == false and .prerelease == false)
+            | .tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+            | select(semver < ($latest | semver))
+          ' > superseded
+          while IFS= read -r tag; do
+            gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes
+          done < superseded

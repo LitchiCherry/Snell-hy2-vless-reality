@@ -1,4 +1,4 @@
-Rkit 2.2.18 uses a modified build of sing-box 1.14.13, not an official binary.
+Rkit 2.2.19 uses a modified build of sing-box 1.14.13, not an official binary.
 Upstream: https://github.com/SagerNet/sing-box
 Copyright (C) 2022 by nekohasekai <contact-sagernet@sekai.icu>
 License: GPL-3.0-or-later. A copy of LICENSE is in each core archive.

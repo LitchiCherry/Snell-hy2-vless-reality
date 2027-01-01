@@ -26,7 +26,7 @@ import uuid
 import tarfile
 from pathlib import Path
 
-VERSION = "2.2.18"
+VERSION = "2.2.19"
 REPO = "LitchiCherry/Snell-hy2-vless-reality"
 LOCK = {'mirror_tag': 'sing-box-1.14.13-rkit.1',
  'core_version': '1.14.13-rkit.1',
@@ -1800,8 +1800,11 @@ def status():
             node = read_meta(protocol)
             state = "运行中" if is_active(service(protocol)) else "已停止"
             transport = "UDP" if protocol == "hy2" else "TCP"
-            version = f" · V{node['version']}" if protocol == "snell" else ""
-            rows.append((f"{label} {state}（Rkit）  {transport} {node['port']}{version}",state))
+            suffix = f" · V{node['version']}" if protocol == "snell" else ""
+            if protocol == "hy2" and node.get("hop"):
+                lo, hi = node["hop"]
+                suffix = f" · 跳跃 {lo}–{hi}"
+            rows.append((f"{label} {state}（Rkit）  {transport} {node['port']}{suffix}",state))
         elif old_owned(protocol):
             node = read_meta(protocol)
             state = "运行中" if is_active(service(protocol)) else "已停止"

@@ -72,6 +72,17 @@ class Regression(unittest.TestCase):
         self.assertIn(("Snell                  运行中（Rkit）  TCP 444 · V5","运行中"),rows)
         self.assertEqual(len(rows),4)
 
+    def test_hy2_status_shows_hopping_range_on_same_line(self):
+        with patch.object(m, "owned", side_effect=lambda p: p == "hy2"), patch.object(
+            m, "old_owned", return_value=False
+        ), patch.object(m, "read_meta", return_value={"port": 443, "hop": [1443, 8443]}), patch.object(
+            m, "is_active", return_value=True
+        ), patch.object(m, "ext", return_value=None), patch.object(m, "print_status_box") as box:
+            m.status()
+        rows = box.call_args.args[0]
+        self.assertIn(("Hysteria2              运行中（Rkit）  UDP 443 · 跳跃 1443–8443", "运行中"), rows)
+        self.assertEqual(len(rows), 4)
+
     def test_status_box_colors_only_running_state(self):
         with patch.object(m.sys.stdout,"isatty",return_value=True), patch.dict(
             m.os.environ,{"TERM":"xterm"},clear=True
