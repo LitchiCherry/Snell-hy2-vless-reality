@@ -621,7 +621,7 @@ class Regression(unittest.TestCase):
     def test_egress_import_uses_membership_not_clash_policy_name(self):
         rules = m.parse_egress_rules(
             "payload:\n  - 'DOMAIN,gspe1-ssl.ls.apple.com,US'\n"
-            "  - IP-CIDR6,2606:4700::/32,IPv6,no-resolve"
+            "  - IP-CIDR6,2606:4700::/32,IPv6,no-resolve // IPv6 only"
         )
         self.assertEqual(rules, [
             {"domain": ["gspe1-ssl.ls.apple.com"]}, {"ip_cidr": ["2606:4700::/32"]}

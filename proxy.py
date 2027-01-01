@@ -591,8 +591,8 @@ def parse_egress_rules(text, behavior="classical"):
               "DOMAIN-KEYWORD": "domain_keyword", "DOMAIN-REGEX": "domain_regex"}
     rules = []
     for lineno, line in enumerate(text.splitlines(), 1):
-        line = re.split(r"\s+#", line, maxsplit=1)[0].strip()
-        if not line or line.startswith("#") or line in ("payload:", "rules:", "---", "..."):
+        line = re.split(r"\s+(?:#|//)", line, maxsplit=1)[0].strip()
+        if not line or line.startswith(("#", "//")) or line in ("payload:", "rules:", "---", "..."):
             continue
         if line.startswith("- "):
             line = line[2:].strip()

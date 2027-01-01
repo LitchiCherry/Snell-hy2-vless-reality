@@ -9,7 +9,7 @@
 登录 VPS 后，以 root 执行。命令下载并校验脚本，随后打开管理菜单。
 
 ```bash
-curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo '38f35cbfe0016af773b87ff115e20831145cf13cbbdd4e12ce875c18f6227081  proxy.py' | sha256sum -c - && python3 -I proxy.py
+curl -fsSL https://github.com/LitchiCherry/Snell-hy2-vless-reality/releases/download/v2.2.22/proxy.py -o proxy.py && echo 'be785116e263782b0e02bfd52f2ba61c3125435018c5b6d422b0c6932e024edf  proxy.py' | sha256sum -c - && python3 -I proxy.py
 ```
 
 以后输入 `rkit` 或 `Rkit` 即可打开菜单。更新脚本时，重新执行上面的命令。
